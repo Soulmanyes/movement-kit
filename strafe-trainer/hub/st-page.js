@@ -34,11 +34,13 @@
 		return f;
 	}
 
-	// Momentum only: CS:S has no timer marker, so its trainer always waits for a jump key
+	// Momentum only: CS:S has no timer marker, so its trainer always waits for a jump key. There
+	// neither switch shows (Jump held is the only choice, and Apply keeps it on), only the note
 	function showWhen() {
 		const mom = st.game === "momentum";
 		$("st-when-timer-field").hidden = !mom;
-		const jump = T("when_jump").checked, timer = mom && T("when_timer").checked;
+		$("st-when-jump-field").hidden = !mom;
+		const jump = !mom || T("when_jump").checked, timer = mom && T("when_timer").checked;
 		const text = !mom ? "While a jump key is held"
 			: jump && timer ? "While a jump key is held or the run timer is running (either one)"
 			: timer ? "While the run timer is running; not in practice mode or replays"

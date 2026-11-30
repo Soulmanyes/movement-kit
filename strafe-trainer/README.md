@@ -57,7 +57,7 @@ sudo sh ~/.local/share/movekit/kit/strafe-trainer/inputd/install-inputd.sh remov
 
 **When** sets when the trainer listens to your strafe keys, turn keys and mouse:
 
-- **Jump held**: while a jump key is held.
+- **Jump held**: while a jump key is held. CS:S has only this one, so its hub page shows no switches there.
 - **Timer started** (Momentum only): while the run timer is running on your own run, without holding
   jump. It goes quiet when the timer stops (finish, reset, practice mode) and in replays and
   spectating. Savelocs aren't checked in game yet.

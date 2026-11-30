@@ -236,7 +236,10 @@ def _value(game, form, saved=None):
     clean["colors"] = {k: _color(form["colors"][k], f"the {k} colour") for k in ("early", "perfect", "late")}
     for name in ("enabled", "when_jump", "when_timer", "show_offset", *cues.values()):
         clean[name] = bool(form[name])
-    # CS:S has no timer marker, so there only the jump key can turn the trainer on
+    # CS:S has no timer marker, so there only the jump key can turn the trainer on: the page shows
+    # no switches there (hub/st-page.js showWhen), and Jump held is always on
+    if game != "momentum":
+        clean["when_jump"] = True
     if not (clean["when_jump"] or (clean["when_timer"] and game == "momentum")):
         raise ValueError("Pick when the trainer listens: Jump held" + (" or Timer started" if game == "momentum" else ""))
     for cue in cues:
