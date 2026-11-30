@@ -101,8 +101,33 @@ def mode_key_note(game, key, mode_key):
     return {"text": "Each press switches to the other list's start yawspeed", "warn": False}
 
 
-def key_notes(game, key, mode_key=""):
-    return {"key": key_note(game, key), "mode": mode_key_note(game, key, mode_key)}
+def turn_key_note(game, key, mode_key, turn, picked, other=""):
+    """The note under a null turn key: `turn` is "+left" or "+right", `picked` its key ("": the
+    keys config.cfg has on that turn), `other` the other turn's picked key."""
+    side = turn[1:]
+    cstrike = _cstrike(game)
+    if not picked:
+        core = _core()
+        found = [k for k, (plain, _) in core.turn_keys(cstrike, (key, mode_key)).items() if plain == turn] \
+            if cstrike else []
+        return {"text": f"From config.cfg: {', '.join(sorted(found))}" if found
+                else f"No {turn} key in config.cfg. Pick one", "warn": not found}
+    if picked.lower() in {k.lower() for k in (key, mode_key) if k}:
+        return {"text": f"⚠ {picked} is also the {'cycle' if picked.lower() == key.lower() else 'mode'} key. "
+                        "Pick another key", "warn": True}
+    if other and picked.lower() == other.lower():
+        return {"text": f"⚠ {picked} is also the other turn key. Pick another key", "warn": True}
+    turn_commands = {*_core().TURNS, *_core().TURNS.values()}
+    commands = [c for c in _bound_to(cstrike, picked) if c not in turn_commands]
+    if commands:
+        return {"text": f"⚠ {picked} is bound to {', '.join(commands)} now. Apply replaces that", "warn": True}
+    return {"text": f"Turns {side}; config.cfg's other {turn} keys get unbound", "warn": False}
+
+
+def key_notes(game, key, mode_key="", turn_left="", turn_right=""):
+    return {"key": key_note(game, key), "mode": mode_key_note(game, key, mode_key),
+            "turn_left": turn_key_note(game, key, mode_key, "+left", turn_left, turn_right),
+            "turn_right": turn_key_note(game, key, mode_key, "+right", turn_right, turn_left)}
 
 
 MAP_LOG_TAIL = 1 << 20  # how much of yaw.log's end current_map reads
@@ -243,13 +268,13 @@ def load(game=None):
         # Momentum runs a cfg per gamemode on map load, so it can switch then; CS:S on the next press
         "map_load": core.runs_mode_cfgs(game),
         "load_switch": data["load_switch"], "load_sound": data["load_sound"],
-        "null_turns": data["null_turns"],
+        "null_turns": data["null_turns"], "turn_left": data["turn_left"], "turn_right": data["turn_right"],
         "turn_keys": sorted(core.turn_keys(cstrike, (data["key"], data["mode_key"]))) if cstrike else [],
         "own_turns": ([[k, c] for k, c in core.own_turn_keys(cstrike, (data["key"], data["mode_key"])).items()]
                       if cstrike else []),
         "mode_note": f"From the map: {modes}; other maps keep the current list",
         "sounds": [list(c) for c in sound_choices],
-        "notes": key_notes(game, data["key"], data["mode_key"]),
+        "notes": key_notes(game, data["key"], data["mode_key"], data["turn_left"], data["turn_right"]),
         "krosshair": krosshair() if uses_krosshair else None,
         "launch": launch_option(game),
         "previews": [] if core.WINDOWS else previews(game, data["base"], [e["color"] for e in entries]),
@@ -345,7 +370,8 @@ def settings(game, form):
     """The settings dict Apply would save for the page's `form` (what Window.collect returns):
     form = {key, crosshair, start, base, entries: [{speed, color, sound}], name, maps, sets,
             surf: {entries, start, name, maps, sets} or null, single: the same or null, separate,
-            active, mode_key, auto_mode, profile_auto, load_switch, load_sound, null_turns}.
+            active, mode_key, auto_mode, profile_auto, load_switch, load_sound, null_turns,
+            turn_left, turn_right}.
     single is the one list in game while separate is off (null: a copy of the active list).
     name/maps/sets: the list's picked profile's name and map prefixes, and its other profiles
     [{name, entries, start, maps}] (yawcore.PROFILE_CMD); left out, the list has none.
@@ -370,6 +396,7 @@ def settings(game, form):
                           load_switch=bool(form.get("load_switch", True)),
                           load_sound=bool(form.get("load_sound", True)),
                           null_turns=bool(form.get("null_turns", False)),
+                          turn_left=str(form.get("turn_left") or ""), turn_right=str(form.get("turn_right") or ""),
                           profile=_profile_value(form, "bhop"),
                           profile_auto=bool(form.get("profile_auto", True)))
 

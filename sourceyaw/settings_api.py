@@ -79,7 +79,8 @@ def base_options(base_choice):
 
 def collect(key, crosshair, start, base, original_color, trainer, entries,
             surf=None, single=None, mode_key="", auto_mode=True, map_modes=None, separate=False, active="bhop",
-            load_switch=True, load_sound=True, null_turns=False, profile=None, profile_auto=True):
+            load_switch=True, load_sound=True, null_turns=False, profile=None, profile_auto=True,
+            turn_left="", turn_right=""):
     """The settings dict that yawcore.validate checks and yawcore.apply writes. `trainer` is the
     saved "trainer" dict, kept as it was (None: none): the Strafe Trainer has its own settings since
     Phase 13, and a Source Yaw rolled back to 1.10 still reads this one.
@@ -89,6 +90,7 @@ def collect(key, crosshair, start, base, original_color, trainer, entries,
     `load_switch`: with auto on, switch lists as a map loads where the game runs gamemode cfgs
     (Momentum), else on the next press; `load_sound`: play the start yawspeed's sound then.
     `null_turns`: yaws.cfg nulls the +left/+right keys (yawcore.TURNS).
+    `turn_left`/`turn_right`: the key picked for that null turn ("": config.cfg's, yawcore.turn_plan).
     `profile_auto`: profiles switch by their maps (off: the maps stay saved, unused).
     `profile`: the bhop list's {name, maps, sets} (yawcore.PROFILE_CMD), or None for none; the
     surf list carries its own in `surf`. `single`: the one list {entries, start, name, maps, sets}
@@ -100,6 +102,7 @@ def collect(key, crosshair, start, base, original_color, trainer, entries,
             "entries": entries,
             "mode_key": mode_key, "auto_mode": auto_mode,
             "load_switch": load_switch, "load_sound": load_sound, "null_turns": null_turns,
+            "turn_left": turn_left, "turn_right": turn_right,
             "profile_auto": profile_auto, "separate": separate, "active": active if active in ("bhop", "surf") else "bhop",
             "map_modes": dict(map_modes or {"bhop_": "bhop", "surf_": "surf"})}
     if profile:

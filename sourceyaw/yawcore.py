@@ -51,7 +51,7 @@ from movekit import (
 from movekit import games as kit_games
 from movekit import keys as kit_keys
 
-VERSION = "1.15.1"
+VERSION = "1.16.0"
 
 HOME = Path.home()
 # where the app is installed (or the source checkout it runs from)
@@ -162,6 +162,9 @@ OWN_COMMANDS = ("yaw_cycle", PRESS_ALIAS, MODE_ALIAS)
 # Not in OWN_COMMANDS: apply() unbinds keys bound to those.
 TURNS = {"+left": "+sy_left", "+right": "+sy_right"}
 TURN_CODES = {"+left": 9001, "+right": 9002}
+# picked turn keys (1.16.0): with null turnbinds on, a key picked here takes that turn over from the
+# keys config.cfg has on it, which are unbound; "" keeps config.cfg's keys (turn_plan)
+TURN_SETTINGS = {"+left": "turn_left", "+right": "turn_right"}
 
 # short UI sounds to offer (movekit.sounds); the app only lists the ones this game install has
 SOUNDS = sounds.SOUNDS
@@ -583,6 +586,8 @@ def load_settings(game="css"):
     data.setdefault("load_switch", True)
     data.setdefault("load_sound", True)
     data.setdefault("null_turns", False)
+    for setting in TURN_SETTINGS.values():
+        data.setdefault(setting, "")
     data.setdefault("map_modes", dict(DEFAULT_MAP_MODES))
     if data.get("surf"):
         data["surf"]["start"] = start_index(data["surf"])
@@ -638,6 +643,30 @@ def validate(data, game=None):
                 problems.append(f"'{key}' is not a key name the game knows")
             elif key.lower() == data["key"].lower():
                 problems.append("The mode key must differ from the yaw key")
+    problems += _turn_problems(data)
+    return problems
+
+
+def _turn_problems(data):
+    """validate() for the picked turn keys (only used with null turnbinds on)."""
+    if not data.get("null_turns"):
+        return []
+    problems, seen = [], set()
+    taken = {data["key"].lower(): "the yaw key"}
+    if mode_key_of(data):
+        taken[mode_key_of(data).lower()] = "the mode key"
+    for plain, setting in TURN_SETTINGS.items():
+        key = data.get(setting) or ""
+        side = plain[1:]
+        if not key:
+            continue
+        if key.lower() not in VALID_KEYS:
+            problems.append(f"'{key}' is not a key name the game knows")
+        elif key.lower() in taken:
+            problems.append(f"The {side} turn key must differ from {taken[key.lower()]}")
+        elif key.lower() in seen:
+            problems.append("The left and right turn keys must differ")
+        seen.add(key.lower())
     return problems
 
 
@@ -775,6 +804,54 @@ def turn_keys(cstrike, ours=()):
                 if key.lower() not in skip:
                     found[key] = (plain, command == null)
     return found
+
+
+def picked_turns(data):
+    """{plain turn command: picked key} for the turns with a picked key; {} with null turnbinds off."""
+    if not data.get("null_turns"):
+        return {}
+    return {plain: data[setting] for plain, setting in TURN_SETTINGS.items() if data.get(setting)}
+
+
+def turn_plan(data, cstrike, ours=()):
+    """(turns, dropped): turn_keys() with each picked key (picked_turns) in place of the keys
+    config.cfg has on that turn, and those replaced keys, which yaws.cfg unbinds."""
+    turns = turn_keys(cstrike, ours)
+    picked = picked_turns(data)
+    if not picked:
+        return turns, []
+    picks = {k.lower() for k in picked.values()}
+    dropped = [key for key, (plain, _) in turns.items() if plain in picked and key.lower() not in picks]
+    turns = {key: v for key, v in turns.items() if v[0] not in picked and key.lower() not in picks}
+    for plain, key in picked.items():
+        turns[key] = (plain, False)
+    return turns, dropped
+
+
+def set_config_turns(cstrike, turns, dropped):
+    """Writes the null turn binds of `turns` (turn_plan) into config.cfg and takes `dropped` keys'
+    binds out, as the game would on exit, so tools that read config.cfg at launch (the Strafe
+    Trainer) find the new keys on the next launch."""
+    path = cstrike / "cfg/config.cfg"
+    text = binds.cfg_text(path)
+    if not text:
+        return
+    want = {key.lower(): (key, TURNS[plain]) for key, (plain, _) in turns.items()}
+    gone = {key.lower() for key in dropped}
+    lines, done = [], set()
+    for line in text.splitlines():
+        bind = binds.parse_bind(binds.strip_comment(line))
+        name = bind[0].lower() if bind else None
+        if name in gone:
+            continue
+        if name in want:
+            line = f'bind "{bind[0]}" "{want[name][1]}"'
+            done.add(name)
+        lines.append(line)
+    lines += [f'bind "{key}" "{command}"' for name, (key, command) in want.items() if name not in done]
+    new = "\n".join(lines) + "\n"
+    if new != text:
+        write_text_atomic(path, new)
 
 
 def own_turn_keys(cstrike, ours=()):
@@ -1168,16 +1245,21 @@ def apply(data, cstrike, reset_current=False, game="css"):
     """Write yaws.cfg plus the game's colour files (CS:S: crosshair images and watcher
     env; Momentum: colour cfgs). `cstrike` is the game's mod folder. Returns notes."""
     notes = []
-    ours = {data["key"], mode_key_of(data)}
+    picked = list(picked_turns(data).values())
+    ours = {data["key"], mode_key_of(data), *picked}
     # for the other tools' clash warnings (the Strafe Trainer's offset key); at launch too, so
     # settings saved before Phase 13 count
-    kit_keys.record("sourceyaw", game, [data["key"], mode_key_of(data)])
+    kit_keys.record("sourceyaw", game, [data["key"], mode_key_of(data), *picked])
     unbind = [k for k in dict.fromkeys(key for command in OWN_COMMANDS
                                        for key in keys_bound_to_cycle(cstrike, command))
               if k not in ours]
     for key in unbind:
         notes.append(f"'{key}' gets unbound next time yaws.cfg runs")
-    turns = turn_keys(cstrike, ours)
+    turns, dropped = turn_plan(data, cstrike, ours)
+    for key in dropped:
+        if key not in unbind:
+            unbind.append(key)
+            notes.append(f"'{key}' gets unbound: it no longer turns")
     if data.get("null_turns"):
         own = own_turn_keys(cstrike, ours)
         if turns:
@@ -1208,6 +1290,8 @@ def apply(data, cstrike, reset_current=False, game="css"):
         text += f"\n// the next press reruns this file if the game has an older one (see LOADED_ALIAS)\n" \
                 f"alias {LOADED_ALIAS} sy_is_{gen}\n"
     write_text_atomic(target, text)
+    if picked:
+        set_config_turns(cstrike, turns, dropped)
     # no arm left from the last game (a crash, a launch without the hook) fires; the guard only
     auto = cstrike / "cfg" / f"{AUTO_CFG}.cfg"
     if watch_on(data):

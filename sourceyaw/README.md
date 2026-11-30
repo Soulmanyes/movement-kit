@@ -252,6 +252,11 @@ If the game is already running when you press Apply:
   are left as they are; Apply names them. The game saves the nulled binds in `config.cfg`, so
   Source Yaw finds the keys under either name. Turning the option off binds them back to
   `+left`/`+right`, and so does uninstalling.
+  - **Left turn key / Right turn key:** pick the key for each turn in the hub (shown with Null
+    turnbinds on). A picked key gets `+sy_left`/`+sy_right` in place of the keys `config.cfg`
+    has on that turn, which are unbound. Apply also writes the new binds into `config.cfg`, so
+    the Strafe Trainer finds them on the next launch. **Clear** stops picking a key: the turn
+    then uses the keys `config.cfg` has on it, which after a pick is the picked key.
 
 - **Windows:** the hub exe's launch step (`launch_win.py`) does what `movekit-run` does on
   Linux, with the list switcher as a thread of that process, which ends with the game.
@@ -265,6 +270,11 @@ Windows).
   outlines lose their own colour.
 - Null turnbinds only see binds in `config.cfg`. A `bind ... +left` in `autoexec.cfg` after
   `exec yaws.cfg` wins over the nulled bind.
+- A turn key replaced by a picked one stays unbound: Clear or turning null turnbinds off doesn't
+  bind it again. Bind it in the game's console if you want it back.
+- On Linux the Strafe Trainer sees only the keys its input service forwards. After picking a
+  turn key it doesn't forward, add it to `/etc/sourceyaw-inputd.conf` (see the Strafe Trainer's
+  README).
 - With null turnbinds, a right turn shows as `+left` with a negative `cl_yawspeed`. Replays and
   Strafe Review see it that way too.
 - With null turnbinds, a yawspeed you set yourself while holding the right turn key is flipped

@@ -21,6 +21,7 @@
 	let active = "bhop"; // the saved "active": names the one list's mode in yaws.cfg, never changed here
 	let modeKey = "";    // switches between the bhop and surf lists, "" for none
 	let key = "";        // the cycle key
+	const turnKeys = { left: "", right: "" };  // the picked null turn keys, "" for config.cfg's
 	let base = "";       // the crosshair base: "crosshair-maker", "builtin" or a path
 	let dirty = false;
 
@@ -332,7 +333,13 @@
 	$("sy-prof-auto").onchange = () => { showLoadRows(); showProfile(); changed(); };
 	$("sy-load-switch").onchange = () => { showLoadRows(); changed(); };
 	$("sy-load-sound").onchange = changed;
-	$("sy-null-turns").onchange = changed;
+	function showNullRows() {
+		document.querySelectorAll("[data-null]").forEach((n) => reveal(n, $("sy-null-turns").checked));
+	}
+	$("sy-null-turns").onchange = () => {
+		showNullRows();
+		changed();
+	};
 
 	$("sy-add").onclick = async () => {
 		entries.push(await call("new_entry", { entries }));
@@ -346,7 +353,8 @@
 	let notesAsked = 0;
 	async function showKeyNotes() {
 		const asked = ++notesAsked;
-		const notes = await call("key_notes", { game: st.game, key, mode_key: modeKey });
+		const notes = await call("key_notes", { game: st.game, key, mode_key: modeKey,
+			turn_left: turnKeys.left, turn_right: turnKeys.right });
 		if (asked !== notesAsked) return;  // a newer key's notes are on the way
 		showNotes(notes);
 	}
@@ -354,12 +362,18 @@
 	function showNotes(notes) {
 		note("sy-key-note", notes.key);
 		note("sy-mode-note", notes.mode);
+		note("sy-turn-left-note", notes.turn_left);
+		note("sy-turn-right-note", notes.turn_right);
 	}
 
 	function showKeys() {
 		$("sy-key").textContent = key;
 		$("sy-mode-key").textContent = modeKey || "None";
 		$("sy-mode-clear").hidden = !modeKey;
+		for (const side of ["left", "right"]) {
+			$(`sy-turn-${side}`).textContent = turnKeys[side] || "From config.cfg";
+			$(`sy-turn-${side}-clear`).hidden = !turnKeys[side];
+		}
 	}
 
 	$("sy-key-change").onclick = () => mk.keys.open("Cycle key", keyInfo, (name) => {
@@ -376,6 +390,17 @@
 	}
 	$("sy-mode-change").onclick = () => mk.keys.open("Mode key", keyInfo, setModeKey);
 	$("sy-mode-clear").onclick = () => setModeKey("");
+	for (const side of ["left", "right"]) {
+		const setTurnKey = (name) => {
+			turnKeys[side] = name;
+			showKeys();
+			showKeyNotes();
+			changed();
+		};
+		$(`sy-turn-${side}-change`).onclick = () =>
+			mk.keys.open(side === "left" ? "Left turn key" : "Right turn key", keyInfo, setTurnKey);
+		$(`sy-turn-${side}-clear`).onclick = () => setTurnKey("");
+	}
 
 	// ------------------------------------------------------------ crosshair
 
@@ -469,7 +494,7 @@
 			surf: lists.surf ? copyList(lists.surf) : null, single: copyList(lists.single), separate: surfOn, active,
 			mode_key: modeKey, auto_mode: $("sy-auto").checked, profile_auto: $("sy-prof-auto").checked,
 			load_switch: $("sy-load-switch").checked, load_sound: $("sy-load-sound").checked,
-			null_turns: $("sy-null-turns").checked };
+			null_turns: $("sy-null-turns").checked, turn_left: turnKeys.left, turn_right: turnKeys.right };
 	}
 
 	$("sy-apply").onclick = async () => {
@@ -507,6 +532,8 @@
 		$("sy-load-switch").checked = st.load_switch;
 		$("sy-load-sound").checked = st.load_sound;
 		$("sy-null-turns").checked = st.null_turns;
+		turnKeys.left = st.turn_left;
+		turnKeys.right = st.turn_right;
 		const own = st.own_turns.map(([k, c]) => `${k} (${c})`).join(", ");
 		$("sy-null-note").textContent = "Holding both turn keys turns toward the one pressed last. " + (st.turn_keys.length
 			? `Your +left/+right keys: ${st.turn_keys.join(", ")}.`
@@ -534,6 +561,7 @@
 		showKeys();
 		showNotes(st.notes);
 		showLists();
+		showNullRows();
 		// st.previews are the bhop list's
 		if (tab === "bhop") drawEntries(st.previews);
 		else { drawEntries(); refreshPreviews(); }

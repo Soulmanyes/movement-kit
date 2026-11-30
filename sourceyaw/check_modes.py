@@ -461,21 +461,21 @@ def check_files(core, tmp):
     print("ok   apply, colour cfgs, auto cfg, images")
 
 
-def turn_cases(con, what, codes):
+def turn_cases(con, what, codes, left="MOUSE1", right="MOUSE2"):
     """Every press and release order of two nulled turn keys; `codes` {key: code} as the engine
     passes it on (None: none, Source 2013)."""
     def hold(key, down=True):
         return con.hold(key, down, codes[key] if codes else None)
 
-    for first, second in (("MOUSE1", "MOUSE2"), ("MOUSE2", "MOUSE1")):
-        own = {"MOUSE1": ["left"], "MOUSE2": ["right"]}
+    for first, second in ((left, right), (right, left)):
+        own = {left: ["left"], right: ["right"]}
         for up in ((first, second), (second, first)):
             expect(hold(first), own[first], f"{what}: {first} down")
             expect(hold(second), own[second], f"{what}: {second} down while {first} held: {second} wins")
             expect(hold(up[0], False), own[up[1]], f"{what}: {up[0]} up: back to the held {up[1]}")
             expect(hold(up[1], False), [], f"{what}: {first}, {second} down, {up[0]}, {up[1]} up: no turn")
             expect(float(con.cvars["cl_yawspeed"]) > 0, True, f"{what}: positive yawspeed once both are up")
-    expect(hold("MOUSE1", False), [], f"{what}: a release with nothing held does nothing")
+    expect(hold(left, False), [], f"{what}: a release with nothing held does nothing")
 
 
 def check_turns(core, tmp):
@@ -541,6 +541,42 @@ def check_turns(core, tmp):
     (cfg / "config.cfg").write_text('bind "c" "+duck"\n')
     expect(core.apply(data, game_dir, game="momentum"),
            ["Null turnbinds: no +left/+right binds found in config.cfg"], "null turns: no turn keys")
+    # picked turn keys (1.16.0): take the turn over from config.cfg's keys, which get unbound
+    (cfg / "config.cfg").write_text('bind "MOUSE1" "+sy_left"\nbind "MOUSE2" "+sy_right"\nbind "x" "+left"\n'
+                                    'bind "mouse4" "+attack"\nbind "w" "+forward"\n')
+    before = (cfg / "config.cfg").read_text()  # what the game loaded at launch
+    picked = dict(data, turn_left="mouse4")
+    expect(core.validate(picked), [], "a picked turn key validates")
+    notes = core.apply(picked, game_dir, game="momentum")
+    expect(notes, ["'x' gets unbound: it no longer turns", "'MOUSE1' gets unbound: it no longer turns",
+                   "Turn keys nulled: MOUSE2, mouse4"], "picked left key: notes")
+    con = Console(cfg)
+    con.run(before.replace('"+sy_left"', '"+left"').replace('"+sy_right"', '"+right"'))
+    con.run((cfg / "yaws.cfg").read_text())
+    expect((con.binds.get("MOUSE1"), con.binds.get("x"), con.binds["mouse4"], con.binds["MOUSE2"]),
+           (None, None, "+sy_left", "+sy_right"), "picked left key: binds")
+    turn_cases(con, "Momentum, picked left key", {"mouse4": 107, "MOUSE2": 108}, left="mouse4")
+    expect((cfg / "config.cfg").read_text(), 'bind "MOUSE2" "+sy_right"\nbind "mouse4" "+sy_left"\n'
+           'bind "w" "+forward"\n', "picked left key: written into config.cfg for the trainer")
+    swap = dict(data, turn_left="MOUSE2", turn_right="mouse4")
+    expect(core.apply(swap, game_dir, game="momentum"), ["Turn keys nulled: MOUSE2, mouse4"],
+           "swapped turn keys: nothing unbound")
+    expect((cfg / "config.cfg").read_text(), 'bind "MOUSE2" "+sy_left"\nbind "mouse4" "+sy_right"\n'
+           'bind "w" "+forward"\n', "swapped turn keys in config.cfg")
+    expect(core.apply(dict(data, turn_right="mouse5"), game_dir, game="momentum"),
+           ["'mouse4' gets unbound: it no longer turns", "Turn keys nulled: MOUSE2, mouse5"],
+           "only the picked side changes; the other keeps config.cfg's key")
+    off = dict(data, null_turns=False, turn_left="mouse3")
+    expect(core.validate(dict(off, turn_left="nokey")), [], "null turns off: picked keys not checked")
+    notes = core.apply(off, game_dir, game="momentum")
+    expect(notes, ["'MOUSE2' goes back to +left", "'mouse5' goes back to +right"],
+           "null turns off: picked keys ignored, nulled keys back to plain")
+    expect(core.validate(dict(data, turn_left="nokey")), ["'nokey' is not a key name the game knows"],
+           "picked turn key: unknown name")
+    expect(core.validate(dict(data, turn_left="q")), ["The left turn key must differ from the yaw key"],
+           "picked turn key = cycle key")
+    expect(core.validate(dict(data, turn_left="mouse4", turn_right="mouse4")),
+           ["The left and right turn keys must differ"], "both turn keys the same")
     (cfg / "config.cfg").write_text('bind "MOUSE1" "+sy_left"\nbind "MOUSE2" "+sy_right"\nbind "w" "+forward"\n')
     core.remove_from_game(game_dir, "momentum")
     expect((cfg / "config.cfg").read_text(), 'bind "MOUSE1" "+left"\nbind "MOUSE2" "+right"\nbind "w" "+forward"\n',
@@ -599,6 +635,18 @@ def check_hub(tmp):
     (games["momentum"] / "cfg/config.cfg").write_text('bind "MOUSE2" "+nleft"\n')
     expect(section.load("momentum")["own_turns"], [["MOUSE2", "+nleft"]], "own turn aliases on the page")
     (games["momentum"] / "cfg/turnbind.cfg").unlink()
+    (games["momentum"] / "cfg/config.cfg").write_text('bind "MOUSE1" "+sy_left"\n')
+    got = section.apply("momentum", dict(form, null_turns=True, turn_left="mouse4", turn_right="mouse5"))
+    expect(got["saved"], True, f"apply with picked turn keys ({got['messages']})")
+    st = section.load("momentum")
+    expect((st["turn_left"], st["turn_right"]), ("mouse4", "mouse5"), "picked turn keys kept")
+    notes = section.key_notes("momentum", "q", "g", "mouse4", "")
+    expect((notes["turn_left"]["warn"], notes["turn_right"]["text"]),
+           (False, "From config.cfg: mouse5"), "turn key notes (apply wrote the picked keys into config.cfg)")
+    (games["momentum"] / "cfg/config.cfg").write_text('bind "MOUSE1" "+sy_left"\n')
+    expect(section.key_notes("momentum", "q", "g", "mouse4", "")["turn_right"]["text"],
+           "No +right key in config.cfg. Pick one", "turn key note: none for that turn")
+    expect(section.key_notes("momentum", "q", "g", "q", "")["turn_left"]["warn"], True, "turn key = cycle key warns")
     form["null_turns"] = False
     (games["momentum"] / "cfg/config.cfg").write_text('cl_crosshair_color "0 255 0 255"\n')
     st = section.load("momentum")
@@ -743,7 +791,7 @@ MUTATIONS = [
     ("hub drops the surf list", "hub_section.py",
      "entries, surf=surf, single=single, mode_key", "entries, surf=None, single=single, mode_key"),
     ("mode key unbound by apply", "yawcore.py",
-     "ours = {data[\"key\"], mode_key_of(data)}", "ours = {data[\"key\"]}"),
+     "ours = {data[\"key\"], mode_key_of(data), *picked}", "ours = {data[\"key\"], *picked}"),
     ("stale b/s colour cfgs kept", "yawcore.py", 'folder.glob("[bcs]*.cfg")', 'folder.glob("c*.cfg")'),
     ("separate ignored", "yawcore.py",
      'return bool(data.get("surf")) and bool(data.get("separate", True))', 'return bool(data.get("surf"))'),
@@ -768,6 +816,12 @@ MUTATIONS = [
     ("uninstall leaves nulled binds", "yawcore.py", "    unnull_config(cstrike)\n", ""),
     ("own turn aliases not recognised", "yawcore.py",
      "        if binds.resolve(command, wanted, alias_map):\n", "        if False:\n"),
+    ("replaced turn keys stay bound", "yawcore.py",
+     "            unbind.append(key)\n", "            pass\n"),
+    ("picked turn keys not written into config.cfg", "yawcore.py",
+     "        set_config_turns(cstrike, turns, dropped)\n", "        pass\n"),
+    ("hub drops the picked turn keys", "hub_section.py",
+     'turn_left=str(form.get("turn_left") or "")', 'turn_left=""'),
     ("hub drops null turns", "hub_section.py",
      'null_turns=bool(form.get("null_turns", False))', "null_turns=False"),
     ("hub drops the one list", "hub_section.py",
