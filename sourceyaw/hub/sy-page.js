@@ -553,6 +553,7 @@
 		$("sy-steam-note").textContent = st.steam_note;
 		document.querySelectorAll("[data-krosshair]").forEach((n) => { n.hidden = !st.uses_krosshair; });
 		document.querySelectorAll("[data-colors]").forEach((n) => { n.hidden = !st.colors; });
+		$("sy-prof-maps-load").hidden = !st.map_load;  // only a game that runs gamemode cfgs switches on map load
 		if (st.uses_krosshair) {
 			showBase(st.base_options, st.base_shown);
 			showKrosshair(st.krosshair);
