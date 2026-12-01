@@ -17,6 +17,7 @@ Standalone surf, bhop and movement tools for Counter-Strike: Source and [Momentu
 | [Zone Exit Speed](zone-exit/) | Shows your 3D speed leaving the start zone in Momentum's surf, coloured by how good the pre jump was, and the difference to your PB's, set up in its HUD editor | Windows, Linux |
 | [Z Penalty](z-penalty/) | Shows when Momentum's surf cuts your air acceleration to a quarter (z speed 0-140 u/s on a ramp climb): a label, your z speed, ticks in the band and a z speed bar, set up in its HUD editor, with an optional constant tone while it lasts | Windows, Linux |
 | [Surf Sound](surf-sound/) | Plays a constant sound (wind, rumble, hiss, grind or stone, not a tone) while you ride a ramp or slide down one in Momentum, a brighter one while you headsurf a sloped ceiling, and a bonk on wall and head hits, each with its own switch and your own sound file if you like | Windows, Linux |
+| [Paint HUD](paint-hud/) | Shows your paint colour in Momentum, and whether Paint Utilities' colour cycle is on, set up in its HUD editor | Windows, Linux |
 
 The kit is one program, the hub, and the tools are modules it installs. A fresh hub has none; each tool is installed, updated, rolled back and uninstalled from its card on the hub's Modules page, so a tool you don't use is never downloaded. Each tool's folder has its own README with what it needs and how it works.
 
@@ -67,6 +68,7 @@ first-jump/       First Jump HUD
 zone-exit/        Zone Exit Speed
 z-penalty/        Z Penalty
 surf-sound/       Surf Sound
+paint-hud/        Paint HUD
 hud/              in-game display settings, shared by the tools that draw in game (hub section)
 hub/              the hub's Windows exe: entry point, build script and release line
 .github/          the Windows builds and the module releases

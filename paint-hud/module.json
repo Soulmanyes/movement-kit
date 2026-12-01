@@ -1,0 +1,17 @@
+{
+  "key": "paint-hud",
+  "title": "Paint HUD",
+  "summary": "In Momentum Mod: shows your paint colour on the HUD, and whether Paint Utilities' colour cycle is on.",
+  "games": ["momentum"],
+  "os": ["linux", "win32"],
+  "tag_prefix": "paint-hud-v",
+  "version_from": "install.py",
+  "needs_core": "1.3.0",
+  "needs": [],
+  "data": [],
+  "group": "hud",
+  "hud_card": {
+    "title": "Paint HUD",
+    "text": "Your paint colour as a swatch, and whether Paint Utilities' colour cycle is on (its toggle, or the paint key held in hold mode). Its position, size, font, colours and what it shows are set in Momentum Mod's own HUD customizer, where it is listed as Paint Colour, and saved with your HUD preset. Turn it off there too."
+  }
+}
