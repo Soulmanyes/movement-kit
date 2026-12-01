@@ -1,4 +1,4 @@
-"""Momentum's savedlocs.txt: the savestate file, one block per map. Paint Saver keeps each map's saved paint
+"""Momentum's savedlocs.txt: the savestate file, one block per map. Paint Utilities keeps each map's saved paint
 in a block of its own, "zzpaint_<map>", that the HUD script imports with mom_saveloc_import, replays and
 deletes again, so the player's own savestates never change.
 
@@ -147,10 +147,10 @@ def rewrite(path, paint_by_map, backup=True, leftovers=None):
     if new == text:
         return report
     if backup and path.exists():
-        bak = path.with_name(f"{path.name}.bak-paint-saver-{time.strftime('%Y-%m-%d')}")
+        bak = path.with_name(f"{path.name}.bak-paint-utilities-{time.strftime('%Y-%m-%d')}")
         if not bak.exists():
             shutil.copy2(path, bak)
-    tmp = path.with_name(path.name + ".tmp-paint-saver")
+    tmp = path.with_name(path.name + ".tmp-paint-utilities")
     tmp.write_text(new, encoding="utf-8", newline="\n")
     os.replace(tmp, path)
     return report

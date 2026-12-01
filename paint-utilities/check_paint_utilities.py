@@ -1,4 +1,4 @@
-"""Checks Paint Saver's log reader, savedlocs.txt editor, install.py and module hooks on a fake game folder.
+"""Checks Paint Utilities' log reader, savedlocs.txt editor, install.py and module hooks on a fake game folder.
 
 - paintlog.apply_lines: strokes from MK_PAINT_DOWN/S/UP with the getpos answer right after each S marker
   (a glued "...restore.setpos" line too), a stray line between them drops only that sample, a manual getpos
@@ -13,9 +13,14 @@
 - install: the script with the replay plan in it, the timer.xml include once, the autoexec block with the
   aliases and +mkpaint binds for config.cfg's +paint keys (and +mkpaint keys, after the game wrote them back);
   --launch reads yaw.log and writes savedlocs.txt, a plain install doesn't; uninstall binds +paint back and
-  takes the zzpaint_ blocks out.
+  takes the zzpaint_ blocks out, and binds the colour cycle's keys back.
+- colorcycle: settings cleaning and problems, the ring (starting at the game's colour), the swap aliases (a
+  bind with spaces through a wrapper alias, an unbound key unbound again), what a key did before when
+  config.cfg has ours (a game quit while cycling), putting keys back. Through install: hold binds the paint
+  keys even with saving off, toggle binds its key and starts off, own keys, and turning the cycle off
+  puts every key back in config.cfg.
 
-Usage: python paint-saver/check_paint_saver.py   (exits 1 on a failure)
+Usage: python paint-utilities/check_paint_utilities.py   (exits 1 on a failure)
 """
 import json
 import os
@@ -27,11 +32,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 KIT = HERE.parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(1, str(KIT))  # colorcycle imports movekit
+import colorcycle  # after the path above
 import paintlog  # after the path above
 import savedlocs  # after the path above
 
 TIMER = "<root>\n\t<scripts>\n\t\t<include type=\"module\" src=\"file://{scripts}/hud/timer.ts\" />\n\t</scripts>\n</root>\n"
-INCLUDE = '<include type="module" src="file://{scripts}/hud/movekit-paint-saver.ts" />'
+INCLUDE = '<include type="module" src="file://{scripts}/hud/movekit-paint-utilities.ts" />'
 POS = "[client_mo] setpos {} {} {};setang {} {} 0.000000"
 OWN = {"pos": [1.0, 2.0, 3.03125], "ang": [5.0, 90.0, 0.0], "duck": 0}
 SAVEDLOCS = '"MOMSavelocSystem"\n{\n' + savedlocs.block("x", [OWN]).replace('"zzpaint_x"', '"surf_a"') + "}\n"
@@ -158,17 +165,21 @@ def check_install(tmp):
     autoexec = game / "cfg" / "autoexec.cfg"
 
     # both switches start off: the paint keys stay +paint, and the commands say they're off
-    expect(inst.read_settings(), {"save": False, "load_off": False}, "switches off at first")
+    got = inst.read_settings()
+    expect(({k: got[k] for k in ("save", "load_off", "cycle_mode")}, got["palette"] == colorcycle.DEFAULT_PALETTE),
+           ({"save": False, "load_off": False, "cycle_mode": "off"}, True), "switches off at first")
     expect(inst.install(game, quiet=True), [], "install skips nothing")
     text = autoexec.read_text()
-    expect(("+mkpaint" in config.read_text(), "bind " in text, text.count('alias +mkpaint "+paint"')),
-           (False, False, 1), "saving off: no binds, +mkpaint only paints")
+    expect(("+mkpaint" in config.read_text(), "bind " in text, text.count('alias +mkpaint "+paint; hostname mkpaint1"'),
+            "mk_pcol" in text, "const SAVE: boolean = false;" in own.read_text()),
+           (False, False, 1, False, True), "saving off: no binds, no cycle, the script records nothing")
     expect([f'echo {inst.OFF_SAVE}' in text, f'echo {inst.OFF_LOAD}' in text, ";" in inst.OFF_SAVE + inst.OFF_LOAD],
            [True, True, False], "saving off: mk_savepaint and mk_loadpaint say so")
     expect(keys.held_by_others("x", "momentum"), {}, "saving off: no keys held")
     inst.write_settings({"save": True, "load_off": False})
     expect(inst.install(game, quiet=True), [], "install skips nothing")
-    expect(timer.read_text().count(INCLUDE), 1, "timer.xml includes Paint Saver once")
+    expect(timer.read_text().count(INCLUDE), 1, "timer.xml includes Paint Utilities once")
+    expect("const SAVE: boolean = true;" in own.read_text(), True, "saving on: the script records")
     expect("const PLAN: Record<string, [string, string, number, number?][]> = {};" in own.read_text(), True, "empty plan")
     text = autoexec.read_text()
     for line in ('bind "h" "+mkpaint"', 'bind "MOUSE5" "+mkpaint"', 'alias +mkpaint "+paint; hostname mkpaint1"',
@@ -176,10 +187,10 @@ def check_install(tmp):
                  "con_logfile yaw.log"):
         expect(text.count(line), 1, f"autoexec: {line}")
     expect("+forward" in text, False, "other binds left alone")
-    expect(keys.held_by_others("x", "momentum"), {"h": "paint-saver", "mouse5": "paint-saver"}, "keys recorded")
+    expect(keys.held_by_others("x", "momentum"), {"h": "paint-utilities", "mouse5": "paint-utilities"}, "keys recorded")
     expect(json.loads(inst.data_file().read_text())["log"]["offset"], log.stat().st_size, "first install bookmarks")
     if sys.platform != "win32":
-        expect(launch.registered().get("paint-saver", (None,))[0], inst.HOOK_ORDER, "launch hook registered")
+        expect(launch.registered().get("paint-utilities", (None,))[0], inst.HOOK_ORDER, "launch hook registered")
 
     # a session: paint on surf_a, save, quit; the game writes +mkpaint back into config.cfg
     with open(log, "a") as f:
@@ -227,7 +238,7 @@ def check_install(tmp):
         def send(game_key, command, config):
             sent.append(command)
             with open(log, "a") as f:
-                f.write("] mk_clearpaint\n[vstdlib] Paint Saver: cleared the saved paint on surf_a \n")
+                f.write("] mk_clearpaint\n[vstdlib] Paint Utilities: cleared the saved paint on surf_a \n")
             return True
 
     section._netcon = lambda: (Net, tmp)
@@ -237,18 +248,106 @@ def check_install(tmp):
     expect(section.run("load"), {"sent": False, "messages": [section.NOT_OPEN, "mk_loadpaint"]},
            "button without the net console: the command to type")
 
+    check_cycle_install(inst, game, config, autoexec, keys)
+
     hooks = hub.local_import(HERE / "module_hooks.py", "module_hooks")
     expect(callable(hooks.launch), True, "module hook launch")
 
     inst.uninstall(game)
     expect(config.read_text().count('"+paint"'), 2, "uninstall binds +paint back")
+    expect(('bind "MWHEELUP" "mom_savestate_next"' in config.read_text(), "mk_pcol" in config.read_text()),
+           (True, False), "uninstall puts the colour cycle's keys back")
     expect((game / "savedlocs.txt").read_text(), SAVEDLOCS, "uninstall takes the paint block out")
     expect("mkpaint" in autoexec.read_text(), False, "autoexec block gone")
     expect(own.exists(), False, "script removed")
     expect(INCLUDE in timer.read_text() if timer.exists() else False, False, "include removed")
     expect(keys.held_by_others("x", "momentum"), {}, "keys forgotten")
     if sys.platform != "win32":
-        expect("paint-saver" in launch.registered(), False, "launch hook removed")
+        expect("paint-utilities" in launch.registered(), False, "launch hook removed")
+
+
+def check_cycle():
+    """colorcycle on its own: settings cleaning, the ring, the swap aliases, what the keys did before."""
+    s = colorcycle.clean({"cycle_mode": "hold", "cycle_keys": {"next": "mwheelup", "prev": "bad key"},
+                          "palette": [[1, 2, 3, 255], [1, 2], [300, 0, 0, 255], [4, 5, 6, 7]], "toggle_key": 5})
+    expect((s["cycle_mode"], s["cycle_keys"], s["toggle_key"], s["palette"]),
+           ("hold", {"next": "MWHEELUP", "prev": ""}, "", [[1, 2, 3, 255], [4, 5, 6, 7]]), "clean")
+    expect(colorcycle.clean({"palette": []})["palette"], colorcycle.DEFAULT_PALETTE, "an empty palette: the default")
+    expect(colorcycle.problems(colorcycle.clean({"cycle_mode": "toggle"})), ["Pick the toggle key"], "toggle without a key")
+    expect(colorcycle.problems(colorcycle.clean({"cycle_mode": "hold", "own_keys": {"next": "MWHEELUP"}})),
+           ["MWHEELUP is picked for two things"], "a key picked twice")
+    expect(colorcycle.block(colorcycle.clean({"cycle_mode": "toggle"})), ([], "", ""), "a problem: no cycle")
+    expect(colorcycle.ring([[1, 1, 1, 255], [2, 2, 2, 255], [3, 3, 3, 255]], [2, 2, 2, 255]),
+           ['alias mk_pcol_1 "mom_paint_color 1 1 1 255; alias mk_pcol_next mk_pcol_2; alias mk_pcol_prev mk_pcol_3"',
+            'alias mk_pcol_2 "mom_paint_color 2 2 2 255; alias mk_pcol_next mk_pcol_3; alias mk_pcol_prev mk_pcol_1"',
+            'alias mk_pcol_3 "mom_paint_color 3 3 3 255; alias mk_pcol_next mk_pcol_1; alias mk_pcol_prev mk_pcol_2"',
+            "alias mk_pcol_next mk_pcol_3", "alias mk_pcol_prev mk_pcol_1"], "ring, starting at the game's colour")
+    expect(colorcycle.ring([[1, 1, 1, 255], [2, 2, 2, 255]])[-2:], ["alias mk_pcol_next mk_pcol_1", "alias mk_pcol_prev mk_pcol_2"],
+           "ring from a colour not in it")
+    expect(colorcycle.swap_aliases({"next": "MWHEELUP", "prev": "MWHEELDOWN"},
+                                   {"MWHEELUP": "mom_savestate_next", "MWHEELDOWN": "say hi; +jump"}),
+           ['alias mk_pcol_orig_2 "say hi; +jump"', 'alias mk_pcol_on "bind MWHEELUP mk_pcol_next; bind MWHEELDOWN mk_pcol_prev"',
+            'alias mk_pcol_off "bind MWHEELUP mom_savestate_next; bind MWHEELDOWN mk_pcol_orig_2"'],
+           "swap aliases, a bind with spaces through a wrapper")
+    expect(colorcycle.swap_aliases({"next": "F", "prev": ""}, {})[-1], 'alias mk_pcol_off "unbind F"', "unbound before: unbind")
+    cfg = 'bind "MWHEELUP" "mk_pcol_next"\nbind "MWHEELDOWN" "mom_savestate_prev"\n'
+    expect([colorcycle.original_for(k, cfg, {"MWHEELUP": "mom_savestate_next"}) for k in ("MWHEELUP", "MWHEELDOWN", "X")],
+           ["mom_savestate_next", "mom_savestate_prev", ""], "before: remembered when config.cfg has ours")
+    expect(colorcycle.put_back(cfg, {"MWHEELUP": "mom_savestate_next"}),
+           ('bind "MWHEELUP" "mom_savestate_next"\nbind "MWHEELDOWN" "mom_savestate_prev"\n', ["MWHEELUP"]), "put back")
+    expect(colorcycle.put_back('bind "F" "mk_pcol_toggle"\n', {}), ("", ["F"]), "put back: nothing before, unbound")
+    expect(colorcycle.put_back(cfg, {}, {"MWHEELUP"}), (cfg, []), "put back: a key still in use stays")
+    expect((colorcycle.parse_colour("204 0 173 255"), colorcycle.parse_colour("1 2 3"), colorcycle.parse_colour("1 2 x 4")),
+           ([204, 0, 173, 255], [1, 2, 3, 255], None), "parse_colour")
+
+
+def check_cycle_install(inst, game, config, autoexec, keys):
+    """The colour cycle through install(): hold binds the paint keys even with saving off, toggle binds its
+    key, a game quit while cycling is undone, and turning it off puts every key back."""
+    base = config.read_text()
+    config.write_text(base + 'bind "MWHEELUP" "mom_savestate_next"\nbind "MWHEELDOWN" "mom_savestate_prev"\n'
+                      'bind "j" "+jump"\nmom_paint_color "255 0 0 255"\n')
+    inst.write_settings({"save": False, "cycle_mode": "hold"})
+    expect(inst.read_settings()["load_off"], False, "write_settings keeps what it isn't given")
+    inst.install(game, quiet=True, launch=True)
+    text = autoexec.read_text()
+    for line in ('alias +mkpaint "+paint; hostname mkpaint1; mk_pcol_on; hostname mkpaint1h"',
+                 'alias -mkpaint "-paint; hostname mkpaint0; mk_pcol_off; hostname mkpaint0"',
+                 'alias mk_pcol_on "bind MWHEELUP mk_pcol_next; bind MWHEELDOWN mk_pcol_prev"',
+                 'alias mk_pcol_off "bind MWHEELUP mom_savestate_next; bind MWHEELDOWN mom_savestate_prev"',
+                 'bind "h" "+mkpaint"', "alias mk_pcol_next mk_pcol_3"):
+        expect(text.splitlines().count(line), 1, f"hold, saving off: {line}")
+    expect(keys.held_by_others("x", "momentum").get("mwheelup"), "paint-utilities", "hold: wheel recorded")
+    # the game quit while the paint key was held: config.cfg has the ring on the wheel
+    config.write_text(config.read_text().replace('"mom_savestate_next"', '"mk_pcol_next"').replace('"+paint"', '"+mkpaint"'))
+    inst.write_settings({"cycle_mode": "toggle", "toggle_key": "t", "own_keys": {"next": "j", "prev": ""}})
+    inst.install(game, quiet=True, launch=True)
+    text = autoexec.read_text()
+    for line in ('alias mk_pcol_off "bind MWHEELUP mom_savestate_next; bind MWHEELDOWN mom_savestate_prev"',
+                 'bind "T" "mk_pcol_toggle"', 'bind "J" "mk_pcol_next"', "mk_pcol_t0  // off at every game start, the cycle keys as before"):
+        expect(text.splitlines().count(line), 1, f"toggle: {line}")
+    expect(('alias +mkpaint "+paint; hostname mkpaint1"' in text, 'bind "h"' in text, '"+mkpaint"' in config.read_text()),
+           (True, False, False), "toggle, saving off: paint keys plain again")
+    # the hub's change sent into the open game: the new block without comments, the keys it stops using back
+    s = inst.read_settings()
+    off = {**s, "cycle_mode": "off", "own_keys": {"next": "", "prev": ""}, "save": True}
+    live = inst.live_commands(game, s, off)
+    expect([ln for ln in live if ln.startswith(("bind", "unbind"))],
+           ['bind "h" "+mkpaint"', 'bind "MOUSE5" "+mkpaint"', 'bind "J" "+jump"', 'bind "MWHEELDOWN" "mom_savestate_prev"',
+            'bind "MWHEELUP" "mom_savestate_next"', 'unbind "T"'], "live: binds back")
+    expect((any(ln.startswith("//") for ln in live), "con_logfile yaw.log" in live, "mk_pcol_t0" in "".join(live)),
+           (False, True, False), "live: the new block, no comments")
+    back = inst.live_commands(game, off, s)
+    expect(([ln for ln in back if ln.startswith("unbind") or ln.endswith('"+paint"')], 'bind "T" "mk_pcol_toggle"' in back),
+           (['bind "MOUSE5" "+paint"', 'bind "h" "+paint"'], True), "live: toggle on again, the paint key plain")
+    # the game wrote the toggle and own key into config.cfg; turning the cycle off puts them back
+    config.write_text(config.read_text().replace('"+jump"', '"mk_pcol_next"') + 'bind "T" "mk_pcol_toggle"\n')
+    inst.write_settings({"cycle_mode": "off", "own_keys": {"next": "", "prev": ""}, "save": True})
+    inst.install(game, quiet=True, launch=True)
+    cfg = config.read_text()
+    expect(("mk_pcol" in cfg, 'bind "j" "+jump"' in cfg, 'bind "MWHEELUP" "mom_savestate_next"' in cfg, "mk_pcol" in autoexec.read_text()),
+           (False, True, True, False), "cycle off: keys back as before")
+    config.write_text(base + 'bind "MWHEELUP" "mom_savestate_next"\n')
 
 
 def replay_lines(total, got, m="m"):
@@ -318,11 +417,12 @@ def main():
     check_apply()
     check_replay_feedback()
     check_savedlocs()
+    check_cycle()
     with tempfile.TemporaryDirectory() as tmp:
         check_read_log(Path(tmp))
         (Path(tmp) / "inst").mkdir()
         check_install(Path(tmp) / "inst")
-    print("check_paint_saver: all passed")
+    print("check_paint_utilities: all passed")
 
 
 if __name__ == "__main__":

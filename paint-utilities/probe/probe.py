@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Installs the Paint Saver probe (throwaway) into Momentum Mod, or takes it out.
+"""Installs the Paint Utilities probe (throwaway) into Momentum Mod, or takes it out.
 
 Usage: probe.py [--game DIR] [--uninstall]
 

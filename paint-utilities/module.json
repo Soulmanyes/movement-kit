@@ -1,0 +1,14 @@
+{
+  "key": "paint-utilities",
+  "title": "Paint Utilities",
+  "summary": "In Momentum Mod: saves the paint you put on a map (mk_savepaint in the console) and paints it again on mk_loadpaint after a game restart, without touching your own savestates. Also steps your paint colour with the mouse wheel while the paint key is held, a toggle key or keys of your own.",
+  "games": ["momentum"],
+  "os": ["linux", "win32"],
+  "tag_prefix": "paint-utilities-v",
+  "version_from": "install.py",
+  "needs_core": "1.18.0",
+  "needs": [],
+  "data": ["data:paint-utilities", "config:paint-utilities"],
+  "group": "tool",
+  "replaces": ["paint-saver"]
+}

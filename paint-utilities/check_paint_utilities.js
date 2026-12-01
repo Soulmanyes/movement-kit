@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Checks paint-saver/panorama/scripts/hud/movekit-paint-saver.ts in node, with Panorama and the game's
+// Checks paint-utilities/panorama/scripts/hud/movekit-paint-utilities.ts in node, with Panorama and the game's
 // savestate list stubbed (types stripped, as z-penalty/check_z_penalty.js does), on a virtual clock.
 //
-// Usage: node paint-saver/check_paint_saver.js   (exits 1 on the first failure)
+// Usage: node paint-utilities/check_paint_utilities.js   (exits 1 on the first failure)
 //
 // Covers: recording (MK_PAINT_DOWN with colour and size, one MK_PAINT_S per SAMPLE_MS each followed by its
 // getpos, MK_PAINT_UP); mk_savepaint / mk_clearpaint (the marker, hostname reset); mk_loadpaint on a map
@@ -16,7 +16,7 @@ const path = require('path');
 const vm = require('vm');
 const { stripTypeScriptTypes } = require('module');
 
-const TS = path.join(__dirname, 'panorama/scripts/hud/movekit-paint-saver.ts');
+const TS = path.join(__dirname, 'panorama/scripts/hud/movekit-paint-utilities.ts');
 const PLAN = { surf_a: [['1 0 0 255', '2', 3, 0], ['0 0 1 255', '4', 2, 1]] };
 
 function fail(msg) {
@@ -29,7 +29,7 @@ function expect(got, want, what) {
 	if (g !== w) fail(`${what}:\n got  ${g}\n want ${w}`);
 }
 
-function world(blocks, map) {
+function world(blocks, map, save = true) {
 	const w = {
 		now: 0, timers: [], handlers: {}, msgs: [], cmds: [], painted: [], where: [],
 		settings: { hostname: 'Momentum', mom_paint_color: '9 9 9 255', mom_paint_size: '1', mom_paint_sound_enable: '1' },
@@ -103,7 +103,8 @@ function world(blocks, map) {
 		fire();
 	};
 	w.fire = fire;
-	const src = fs.readFileSync(TS, 'utf8').replace('/*MK_PLAN*/ {}', JSON.stringify(PLAN));
+	const src = fs.readFileSync(TS, 'utf8').replace('/*MK_PLAN*/ {}', JSON.stringify(PLAN))
+		.replace('/*MK_SAVE*/ true', String(save));
 	vm.runInNewContext(stripTypeScriptTypes(src), ctx);
 	if (map) fire(); // the game's event on map load
 	return w;
@@ -261,6 +262,29 @@ for (const [name, blocks, list, want] of [
 	if (want) expect(w.list, list, `stale count, ${name}: imported entries gone`);
 }
 
+// the colour cycle: a colour change while held (hold mode's mkpaint1h) splits the stroke; saving off records nothing
+{
+	const w = world({}, 'surf_a');
+	w.run(100);
+	w.msgs.length = 0;
+	w.settings.mom_paint_color = '1 1 1 255';
+	w.settings.hostname = 'mkpaint1h';
+	w.run(60);
+	w.settings.mom_paint_color = '2 2 2 255';
+	w.run(60);
+	w.settings.hostname = 'mkpaint0';
+	w.run(30);
+	const k = w.msgs.filter((x) => /^MK_PAINT_(DOWN|UP)/.test(x));
+	expect(k, ['MK_PAINT_DOWN {"c":"1 1 1 255","s":"1"}', 'MK_PAINT_UP', 'MK_PAINT_DOWN {"c":"2 2 2 255","s":"1"}', 'MK_PAINT_UP'],
+		'colour change mid-stroke: two strokes');
+	const off = world({}, 'surf_a', false);
+	off.run(100);
+	off.msgs.length = 0;
+	off.settings.hostname = 'mkpaint1';
+	off.run(60);
+	expect(off.msgs.filter((x) => x.startsWith('MK_PAINT_')).length, 0, 'saving off: nothing recorded');
+}
+
 // a map without a plan
 {
 	const w = world({ zzpaint_surf_a: block }, 'surf_b');
@@ -270,4 +294,4 @@ for (const [name, blocks, list, want] of [
 	expect(said(w).some((c) => c.includes('no saved paint')), true, 'no plan: said so');
 }
 
-console.log('check_paint_saver.js: all passed');
+console.log('check_paint_utilities.js: all passed');

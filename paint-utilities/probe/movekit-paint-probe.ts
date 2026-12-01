@@ -1,4 +1,4 @@
-// Movement Kit Paint Saver probe (throwaway, never released). Loaded next to timer.ts through the kit's
+// Movement Kit Paint Utilities probe (throwaway, never released). Loaded next to timer.ts through the kit's
 // timer.xml patch. Logs MK_PPROBE lines to the console and yaw.log.
 // Run 1 (2026-11-27): mom_savestate_goto is 1-based; holding +paint while going through savestates paints
 //   at each; GetButtons() never shows the PAINT bit.

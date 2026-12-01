@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Paint Saver</title>
+<title>Paint Utilities</title>
 <link rel="stylesheet" href="/web/hub.css">
 <link rel="stylesheet" href="/web/form.css">
 <link rel="stylesheet" href="paint.css">
@@ -14,20 +14,21 @@
 <main id="hub-main">
 	<div class="mk-head">
 		<div>
-			<h1>Paint Saver</h1>
+			<h1 id="ps-title">Paint Utilities</h1>
 			<div id="ps-sub" class="muted"></div>
 		</div>
+		<button id="ps-apply" class="mk-primary">Apply</button>
 	</div>
 	<div id="ps-problem" class="mk-banner" hidden></div>
 
 	<section class="card">
 		<div class="mk-desc ps-about">
-			<p>Paint Saver saves your paint per map and paints it again after a map reload or a game restart.</p>
+			<p>Paint Utilities saves your paint per map and paints it again after a map reload or a game restart.</p>
 			<ol class="ps-steps">
 				<li><b>Recording.</b> While you hold the paint key, a HUD script notes where you stand and where you look,
 					every 15 ms, with the paint's colour and size. <code>mk_savepaint</code> keeps the strokes of the
 					map you are on.</li>
-				<li><b>Making savestates.</b> At the next game start through the kit, before the game opens, Paint Saver
+				<li><b>Making savestates.</b> At the next game start through the kit, before the game opens, Paint Utilities
 					writes each spot of the saved paint into the game's savestate file (<code>savedlocs.txt</code>) as a
 					savestate, in a list of its own named <code>zzpaint_</code> and the map's name. The game reads that file
 					only when it starts, which is why saved paint comes back only after a restart.</li>
@@ -44,15 +45,80 @@
 			<label class="mk-label" for="ps-save">Save paint</label>
 			<input id="ps-save" type="checkbox" class="mk-switch">
 		</div>
-		<div class="muted mk-desc">On: your paint key is bound to Paint Saver's alias, which paints as before and also notes each stroke, and <code>mk_savepaint</code> saves them. Off:
-			your paint key goes back to plain paint and nothing is noted or saved. Paint already saved stays. A change
-			takes effect at the next game start.</div>
+		<div class="muted mk-desc">On: your paint key is bound to Paint Utilities' alias, which paints as before and also notes each stroke, and <code>mk_savepaint</code> saves them. Off:
+			your paint key goes back to plain paint and nothing is noted or saved. Paint already saved stays.</div>
 		<div class="mk-row">
 			<label class="mk-label" for="ps-load-off">Load paint while saving is off</label>
 			<input id="ps-load-off" type="checkbox" class="mk-switch">
 		</div>
 		<div class="muted mk-desc">With saving on, <code>mk_loadpaint</code> always works. With saving off, it works only
-			while this is on, for paint you saved before. Also from the next game start.</div>
+			while this is on, for paint you saved before.</div>
+	</section>
+
+	<section class="card">
+		<h2>Paint colour cycle</h2>
+		<div class="muted mk-desc">Steps your paint colour through the colours below, with keys of your choice. Works with
+			saving on or off.</div>
+		<div class="mk-row">
+			<label class="mk-label" for="pc-mode">Cycle colours<div id="pc-mode-note" class="muted"></div></label>
+			<select id="pc-mode">
+				<option value="off">Off</option>
+				<option value="hold">While the paint key is held</option>
+				<option value="toggle">With a toggle key</option>
+			</select>
+		</div>
+		<div class="mk-row" data-cycle>
+			<div class="mk-label">Next colour key<div id="pc-cycle-next-note" class="muted"></div></div>
+			<span id="pc-cycle-next" class="mk-key"></span>
+			<button id="pc-cycle-next-change">Change…</button>
+		</div>
+		<div class="mk-row" data-cycle>
+			<div class="mk-label">Previous colour key<div id="pc-cycle-prev-note" class="muted"></div></div>
+			<span id="pc-cycle-prev" class="mk-key"></span>
+			<button id="pc-cycle-prev-change">Change…</button>
+			<button id="pc-cycle-prev-clear" title="No previous key: the next key wraps around">Clear</button>
+		</div>
+		<div class="mk-row" data-toggle>
+			<div class="mk-label">Toggle key<div id="pc-toggle-note" class="muted"></div></div>
+			<span id="pc-toggle" class="mk-key"></span>
+			<button id="pc-toggle-change">Change…</button>
+			<button id="pc-toggle-clear" title="No toggle key">Clear</button>
+		</div>
+		<h3 class="pc-sub">Own keys</h3>
+		<div class="muted mk-desc">Keys that always step the colour, without holding or toggling anything, for anyone who
+			doesn't want the mouse wheel for it. One key goes forward and wraps around; pick a second to go back.</div>
+		<div class="mk-row">
+			<div class="mk-label">Next colour<div id="pc-own-next-note" class="muted"></div></div>
+			<span id="pc-own-next" class="mk-key"></span>
+			<button id="pc-own-next-change">Change…</button>
+			<button id="pc-own-next-clear" title="No key">Clear</button>
+		</div>
+		<div class="mk-row">
+			<div class="mk-label">Previous colour<div id="pc-own-prev-note" class="muted"></div></div>
+			<span id="pc-own-prev" class="mk-key"></span>
+			<button id="pc-own-prev-change">Change…</button>
+			<button id="pc-own-prev-clear" title="No key">Clear</button>
+		</div>
+		<h3 class="pc-sub">Colours</h3>
+		<div class="muted mk-desc">In the order the next key steps through them. Click one to change it.</div>
+		<div id="pc-palette" class="pc-palette"></div>
+		<div class="mk-row ps-buttons">
+			<button id="pc-add">Add colour</button>
+			<button id="pc-reset">Default colours</button>
+		</div>
+		<div id="pc-problems" class="warn"></div>
+	</section>
+
+	<section class="card">
+		<h2>Paint HUD</h2>
+		<div class="muted mk-desc">A HUD element that shows your paint colour, and whether the colour cycle is on (the toggle,
+			or the paint key held in hold mode). It is a module of its own, so it can also be installed without Paint Utilities
+			from the Modules page. Its place, size and look are set in Momentum Mod's HUD customizer, where it is listed as
+			Paint Colour.</div>
+		<div class="mk-row">
+			<div class="mk-label" id="pc-hud-state"></div>
+			<button id="pc-hud-install">Install Paint HUD</button>
+		</div>
 	</section>
 
 	<section class="card">
@@ -111,6 +177,7 @@
 		<div id="ps-launch-note" class="muted" style="margin-top: 2px"></div>
 	</section>
 </main>
+<script src="cycle-page.js"></script>
 <script src="paint-page.js"></script>
 </body>
 </html>

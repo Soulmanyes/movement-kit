@@ -9,7 +9,7 @@ Standalone surf, bhop and movement tools for Counter-Strike: Source and [Momentu
 | [Strafe Review](strafe-review/) | Records every attempt per tick and reviews it in the browser | Windows, Linux |
 | [Gain Converter](gain-converter/) | Converts CS:S SSJ gain % to Momentum gain % and back | Windows, Linux |
 | [Sens Converter](sens-converter/) | Works out the sensitivity that keeps your horizontal mouse speed (cm/360) at another DPI and m_yaw, and sets it and m_yaw in Momentum, live if the game was started through the kit with Source Yaw installed | Windows, Linux |
-| [Paint Saver](paint-saver/) | Saves the paint you put on a Momentum map (`mk_savepaint` in the console) and paints it again on `mk_loadpaint` after a game restart, without touching your own savestates | Windows, Linux |
+| [Paint Utilities](paint-utilities/) | Saves the paint you put on a Momentum map (`mk_savepaint` in the console) and paints it again on `mk_loadpaint` after a game restart, without touching your own savestates; also steps your paint colour through a list with the mouse wheel while the paint key is held, a toggle key or keys of your own | Windows, Linux |
 | [Strafe Trainer Height](trainer-height/) | Lets Momentum's strafe trainer be dragged taller in the HUD editor | Windows, Linux |
 | [JHUD](jhud/) | Shows each bhop or surf jump's speed, gain % and sync in the middle of the screen in Momentum, in one colour or coloured by gain or speed pace, set up in its HUD editor | Windows, Linux |
 | [Strafe Speed Histogram](strafe-histogram/) | Shows a bar per air tick for how fast you turn against the optimal, scrolling up, while you bhop or surf in Momentum, set up in its HUD editor | Windows, Linux |
@@ -59,7 +59,7 @@ strafe-trainer/   Strafe Trainer
 strafe-review/    Strafe Review
 gain-converter/   Gain Converter
 sens-converter/   Sens Converter
-paint-saver/      Paint Saver
+paint-utilities/  Paint Utilities
 trainer-height/   Strafe Trainer Height
 jhud/             JHUD
 strafe-histogram/ Strafe Speed Histogram

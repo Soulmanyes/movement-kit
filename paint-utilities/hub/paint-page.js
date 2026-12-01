@@ -1,10 +1,19 @@
-// The Paint Saver section (paint-saver/hub_section.py): its two switches, saved as soon as they change
-// (set_options), the saved paint per map and the Steam launch option. Shared parts: movekit/web/section.js.
+// The Paint Utilities section (paint-utilities/hub_section.py): its two switches and the colour cycle
+// (cycle-page.js), saved together by Apply (apply), the saved paint per map and the Steam launch option.
+// Shared parts: movekit/web/section.js.
 "use strict";
 
 (() => {
 	const { $, el, call, copy, toast } = mk;
 	let loadOn = false; // mk_loadpaint works: saving on, or loading while it's off
+	let dirty = false;
+
+	function setDirty(on) {
+		dirty = on;
+		$("ps-title").textContent = "Paint Utilities" + (on ? " •" : "");
+	}
+	const changed = () => setDirty(true);
+	psCycle.onChange = changed;
 
 	function showLaunch(l) {
 		$("ps-launch").textContent = l.text;
@@ -28,29 +37,36 @@
 		}
 	}
 
+	// changes not applied yet stay on the page when it loads again (after the buttons below)
 	function show(data) {
 		$("ps-sub").textContent = "Version " + data.version;
 		$("ps-problem").hidden = !data.problem;
 		$("ps-problem").textContent = data.problem || "";
-		$("ps-save").checked = data.settings.save;
-		$("ps-load-off").checked = data.settings.load_off;
+		$("ps-apply").disabled = !!data.problem;
+		if (!dirty) {
+			$("ps-save").checked = data.settings.save;
+			$("ps-load-off").checked = data.settings.load_off;
+		}
 		loadOn = data.settings.save || data.settings.load_off;
 		showSaved(data.saved);
 		showLaunch(data.launch);
+		psCycle.show(data, dirty); // the colour cycle and Paint HUD cards (cycle-page.js)
 	}
 
-	async function setOptions() {
-		const box = [$("ps-save"), $("ps-load-off")];
-		box.forEach((b) => (b.disabled = true));
+	$("ps-apply").onclick = async () => {
+		const btn = $("ps-apply");
+		btn.disabled = true;
 		try {
-			show(await call("set_options", { save: $("ps-save").checked, load_off: $("ps-load-off").checked }, "Not saved"));
-			toast("Saved. It takes effect at the next game start");
-		} catch {
-			call("load", {}, "Couldn't load").then(show);
+			const data = await call("apply", { save: $("ps-save").checked, load_off: $("ps-load-off").checked,
+				cycle: psCycle.form() }, "Not saved");
+			setDirty(false);
+			show(data);
+			toast(data.live ? "Saved. On in the game now (the Save paint switch after panorama_reload)"
+				: "Saved. It takes effect at the next game start", false, 6);
 		} finally {
-			box.forEach((b) => (b.disabled = false));
+			btn.disabled = false;
 		}
-	}
+	};
 	// the three buttons: Python sends the command to the open game and reads its answer from yaw.log
 	async function run(what) {
 		if (what === "clear" && !confirm("Delete the saved paint of the map you are on? Paint on screen stays until the map reloads."))
@@ -74,8 +90,9 @@
 	}
 	for (const w of ["save", "load", "clear"]) $("ps-run-" + w).onclick = () => run(w);
 
-	$("ps-save").onchange = setOptions;
-	$("ps-load-off").onchange = setOptions;
+	$("ps-save").onchange = changed;
+	$("ps-load-off").onchange = changed;
+	mk.leaveGuard(() => dirty, "Paint Utilities");
 
 	$("ps-launch-refresh").onclick = async () => showLaunch(await call("launch_option", {}, "Couldn't read Steam"));
 	$("ps-launch-copy").onclick = () => copy($("ps-launch").textContent);

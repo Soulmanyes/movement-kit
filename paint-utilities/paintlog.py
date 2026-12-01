@@ -1,6 +1,6 @@
-"""Paint Saver's saved paint (paint.json) and the yaw.log reader that adds to it.
+"""Paint Utilities' saved paint (paint.json) and the yaw.log reader that adds to it.
 
-The HUD script (movekit-paint-saver.ts) logs, while the paint key is held:
+The HUD script (movekit-paint-utilities.ts) logs, while the paint key is held:
   MK_PAINT_DOWN {"c": "<mom_paint_color>", "s": "<mom_paint_size>"}   a stroke starts
   MK_PAINT_S {"d": 0|1}                                                then a getpos line, once a tick
   MK_PAINT_UP                                                          the stroke ends

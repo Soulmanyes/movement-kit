@@ -1,6 +1,6 @@
-// Movement Kit Paint Saver: brings back paint saved on a map, on mk_loadpaint after the next game start.
+// Movement Kit Paint Utilities: brings back paint saved on a map, on mk_loadpaint after the next game start.
 // Loaded next to timer.ts through the kit's timer.xml patch (install.py). No imports, like the Strafe
-// Review recorder. Found with the probe (paint-saver/probe, 2026-11-27):
+// Review recorder. Found with the probe (paint-utilities/probe, 2026-11-27):
 // - The paint key isn't visible to Panorama, so install.py binds it to +mkpaint, which sets the hostname
 //   cvar to mkpaint1/mkpaint0; mk_savepaint / mk_clearpaint / mk_loadpaint set it to mkpaintsave /
 //   mkpaintclear / mkpaintrestore.
@@ -15,9 +15,16 @@
 //   missed ones at the next game start and writes them again higher, lower or back along the aim (paint
 //   drawn in noclip near or inside a brush; going to a savestate turns noclip off). STUCK: per map, points
 //   nothing placed.
+// - The colour cycle (colorcycle.py) can change mom_paint_color while the paint key is held: a change
+//   ends the stroke and starts a new one in the new colour, so a saved stroke has one colour. In its hold
+//   mode the paint key sets hostname mkpaint1h instead of mkpaint1.
+// - SAVE: install.py's "Save paint" switch. Off: the paint key still sets the hostname (for the colour
+//   cycle and the paint HUD) but nothing is recorded.
 
 const PLAN: Record<string, [string, string, number, number?][]> = /*MK_PLAN*/ {};
 const STUCK: Record<string, number> = /*MK_STUCK*/ {};
+const SAVE: boolean = /*MK_SAVE*/ true;
+const DOWN_STATES = ['mkpaint1', 'mkpaint1h']; // colorcycle.STATE_DOWN, STATE_HOLD
 const SAMPLE_MS = 15;
 const STEP_MS = 15;
 const RETRY_MS = 2000; // before importing again after an import that added nothing
@@ -39,7 +46,7 @@ function cmd(c: string) {
 }
 
 function say(text: string) {
-	cmd(`echo "Paint Saver: ${text}"`);
+	cmd(`echo "Paint Utilities: ${text}"`);
 }
 
 function setting(name: string) {
@@ -74,6 +81,7 @@ $.RegisterForUnhandledEvent('OnSaveStateUpdate', (c: number, cur: number) => {
 let busy = false; // a restore runs: nothing is recorded
 let held = false;
 let lastSample = 0;
+let strokeColor = ''; // the colour the stroke being recorded started in
 
 function ducking() {
 	try {
@@ -106,14 +114,24 @@ function watch() {
 			say(`cleared the saved paint on ${map} (paint on screen stays until the map reloads)`);
 		}
 	}
-	const down = host === 'mkpaint1' && !busy;
+	const down = SAVE && DOWN_STATES.includes(host) && !busy;
 	if (down !== held) {
 		held = down;
 		if (down) {
-			log('DOWN', { c: setting('mom_paint_color'), s: setting('mom_paint_size') });
+			strokeColor = setting('mom_paint_color');
+			log('DOWN', { c: strokeColor, s: setting('mom_paint_size') });
 			lastSample = 0;
 		} else {
 			log('UP');
+		}
+	} else if (held) {
+		const color = setting('mom_paint_color');
+		if (color !== strokeColor) {
+			// the colour cycle stepped mid-stroke: the rest is a stroke of its own
+			log('UP');
+			strokeColor = color;
+			log('DOWN', { c: color, s: setting('mom_paint_size') });
+			lastSample = 0;
 		}
 	}
 	const now = Date.now();

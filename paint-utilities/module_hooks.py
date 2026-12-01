@@ -1,4 +1,4 @@
-"""Paint Saver's hooks for the kit's module manager (movekit/modules.py, 3.7b in PLAN.md).
+"""Paint Utilities' hooks for the kit's module manager (movekit/modules.py, 3.7b in PLAN.md).
 
 install / uninstall: install.py (--uninstall) in a fresh process, as Z Penalty does.
 launch: install with launch=True before the game starts, when the kit's core exe is the launch option

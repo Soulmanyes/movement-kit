@@ -1,4 +1,4 @@
-// Movement Kit Paint Saver probe (throwaway, never released). Loaded next to timer.ts through the kit's
+// Movement Kit Paint Utilities probe (throwaway, never released). Loaded next to timer.ts through the kit's
 // timer.xml patch. Logs MK_PPROBE lines to the console and yaw.log, and answers:
 // 1. whether MomentumInputAPI.GetButtons() shows the PAINT bit (1 << 30) while the paint key is held;
 // 2. whether GameInterfaceAPI.ConsoleCommand('getpos') once per tick, while paint is held, lands its
