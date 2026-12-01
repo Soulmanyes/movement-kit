@@ -200,6 +200,11 @@ def check_own_modules():
         raises(lambda: modules.read_manifest(bad), "hud_card", f"hud_card {card!r}")
     (bad / "module.json").write_text(json.dumps({**base, "hud_card": {"title": "A", "text": "t"}}))
     expect(modules.read_manifest(bad)["hud_card"], {"title": "A", "text": "t"}, "a good hud_card")
+    for rep in ("beta", ["alpha"], ["core"], ["Beta"], [1]):
+        (bad / "module.json").write_text(json.dumps({**base, "replaces": rep}))
+        raises(lambda: modules.read_manifest(bad), "replaces", f"replaces {rep!r}")
+    (bad / "module.json").write_text(json.dumps({**base, "replaces": ["beta"]}))
+    expect(modules.read_manifest(bad)["replaces"], ["beta"], "a good replaces")
 
 
 # fixture modules and a fake GitHub
@@ -244,13 +249,13 @@ def split_out(ctx):
 '''
 
 
-def module_zip(key, version, needs=(), needs_core="1.0.0", broken=False, evil=False, split=()):
+def module_zip(key, version, needs=(), needs_core="1.0.0", broken=False, evil=False, split=(), replaces=()):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         z.writestr(f"{key}/module.json", json.dumps({
             "key": key, "title": key.title(), "summary": f"{key} module", "os": ["linux", "win32"],
             "tag_prefix": f"{key}-v", "version_from": "tool.py", "needs_core": needs_core,
-            "needs": list(needs), "data": [f"data:{key}"]}))
+            "needs": list(needs), "data": [f"data:{key}"], "replaces": list(replaces)}))
         z.writestr(f"{key}/tool.py", f'VERSION = "{version}"\n')
         hook = zipfile.ZipInfo(f"{key}/launch-hook.sh")
         hook.external_attr = 0o100755 << 16
@@ -526,6 +531,85 @@ def check_split_out():
     mgr.update("src")
     mgr.uninstall("dlt")
     expect(mgr.info("dlt")["split_from"], None, "note after uninstalling the split-out module")
+    calls()
+
+
+def check_replaces():
+    """A renamed module ("replaces"): the old card offers it as its update, the replace moves the data
+    and config folders and the auto switch over, and a failure leaves the old module as it was."""
+    gh = GitHub()
+    kit, data = TMP / "rkit", TMP / "rmgr"
+    mgr = modules.Manager(kit_root=kit, data=data, api=gh.base + "/releases?per_page=100")
+    gh.release("oldp-v1.0.0", "oldp-module.zip", module_zip("oldp", "1.0.0"),
+               manifest={"title": "Oldp"})
+    mgr.check(force=True)
+    mgr.install("oldp")
+    mgr.set_auto("oldp", True)
+    from movekit import paths
+    (paths.data_dir("oldp") / "x").mkdir(parents=True)
+    (paths.data_dir("oldp") / "x" / "paint.json").write_text("{}")
+    paths.config_dir("oldp").mkdir(parents=True)
+    (paths.config_dir("oldp") / "settings.json").write_text('{"save": true}')
+    calls()
+
+    # the new name waits for a newer core: the old module stays, its card says so
+    gh.release("newp-v1.1.0", "newp-module.zip", module_zip("newp", "1.1.0", needs_core="9.0.0", replaces=["oldp"]),
+               manifest={"title": "Newp", "needs_core": "9.0.0", "replaces": ["oldp"]})
+    mgr.check(force=True)
+    card = mgr.info("oldp")
+    expect((card["replaced_by"]["key"], card["update"], card["can_update"], card["waiting_for_core"]),
+           ("newp", True, False, "9.0.0"), "old card while the new name waits for the core")
+    expect([c["key"] for c in mgr.cards()], ["core", "oldp", "newp"], "both cards while the old one is installed")
+    raises(lambda: modules.Manager(kit_root=kit, data=data, api=mgr.api).install("oldp"), "already installed",
+           "installing the old one again")
+
+    # the new install hook fails: the old module, its data and its entry are as before
+    gh.release("newp-v1.2.0", "newp-module.zip", module_zip("newp", "1.2.0", broken=True, replaces=["oldp"]),
+               manifest={"title": "Newp", "replaces": ["oldp"]})
+    mgr.check(force=True)
+    expect(mgr.info("oldp")["can_update"], True, "old card offers the new name")
+    raises(lambda: mgr.update("oldp"), "no game here", "a replace whose install fails")
+    expect(calls(), ["oldp-install-1.0.0", "oldp-stop-1.0.0", "oldp-uninstall-1.0.0"],
+           "hooks of a failed replace: the old one goes back in")
+    expect((sorted(mgr.installed()), (paths.data_dir("oldp") / "x" / "paint.json").is_file(),
+            paths.config_dir("newp").exists(), mgr.info("oldp")["auto"], mgr.info("oldp")["failed"]),
+           (["oldp"], True, False, True, "newp-v1.2.0"), "after the failed replace")
+    expect(mgr.auto_update(), {}, "auto-update doesn't try the failed release again")
+
+    # it works: through the cli, so a lock taken twice would hang here
+    gh.release("newp-v1.3.0", "newp-module.zip", module_zip("newp", "1.3.0", replaces=["oldp"]),
+               manifest={"title": "Newp", "replaces": ["oldp"]})
+    mgr.check(force=True)
+    reply = modules.cli(["update", "oldp"], modules.Manager(kit_root=kit, data=data, api=mgr.api))
+    expect(reply["ok"], True, f"replace through the cli: {reply.get('error')}")
+    mgr = modules.Manager(kit_root=kit, data=data, api=mgr.api)
+    expect(calls(), ["newp-install-1.3.0", "oldp-stop-1.0.0", "oldp-uninstall-1.0.0"], "hooks of the replace")
+    expect((sorted(mgr.installed()), (kit / "oldp").exists(), "oldp" in mgr.state.get("modules", {}),
+            (paths.data_dir("newp") / "x" / "paint.json").is_file(), (paths.config_dir("newp") / "settings.json").is_file(),
+            paths.data_dir("oldp").exists(), mgr.info("newp")["auto"]),
+           (["newp"], False, False, True, True, False, True), "after the replace")
+    expect(mgr.info("newp")["replaced"], {"from": "oldp", "from_title": "Oldp"}, "the new card's note")
+    expect([c["key"] for c in mgr.cards()], ["core", "newp"], "the old card hides")
+    raises(lambda: mgr.install("oldp"), "is now Newp", "installing the old one after the replace")
+    mgr.dismiss_split("newp")
+    expect(mgr.info("newp")["replaced"], None, "note after dismiss")
+
+    # a fresh kit: Install on the new card while the old one is installed replaces it too
+    kit2, data2 = TMP / "rkit2", TMP / "rmgr2"
+    shutil.rmtree(paths.data_dir("newp"))
+    shutil.rmtree(paths.config_dir("newp"))
+    gh.releases = [r for r in gh.releases if not r["tag_name"].startswith("newp")]
+    mgr = modules.Manager(kit_root=kit2, data=data2, api=gh.base + "/releases?per_page=100")
+    mgr.check(force=True)
+    mgr.install("oldp")
+    gh.release("newp-v1.3.0", "newp-module.zip", module_zip("newp", "1.3.0", replaces=["oldp"]),
+               manifest={"title": "Newp", "replaces": ["oldp"]})
+    mgr.check(force=True)
+    calls()
+    mgr.install("newp")
+    expect((sorted(mgr.installed()), calls()), (["newp"], ["newp-install-1.3.0", "oldp-stop-1.0.0", "oldp-uninstall-1.0.0"]),
+           "Install on the new card replaces the old one")
+    mgr.uninstall("newp", delete_data=True)
     calls()
 
 
@@ -845,6 +929,7 @@ def main():
     check_own_modules()
     check_manager()
     check_split_out()
+    check_replaces()
     check_whats_new()
     check_release_notes()
     check_checkout()

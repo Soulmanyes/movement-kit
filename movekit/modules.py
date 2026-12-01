@@ -17,9 +17,11 @@ A module is a tool folder with a module.json:
                                                 set up in Momentum's own HUD customizer (JHUD, ...)
      "group": "hud",                            optional, "tool" (default) or "hud": the Modules page lists
                                                 the HUD modules after the tools
-     "games": ["momentum"]}                     the games it works with, keys of movekit/games.py
+     "games": ["momentum"],                     the games it works with, keys of movekit/games.py
                                                 ("css", "momentum"); the Modules page shows them on
                                                 its card
+     "replaces": ["paint-saver"]}               optional: modules this one is the new name of (see
+                                                Replacing below)
 
 and, if it changes anything outside its own folder, a module_hooks.py with any of:
 
@@ -62,6 +64,16 @@ from the file, except the ones this Manager changed since its last save. Install
 and uninstall hold a lock file (<data>/modules.lock, Linux) and read the state file afresh, so two
 programs never swap a module's folders at once.
 
+Replacing (a module renamed): a module whose module.json says "replaces": [old keys] takes over an
+installed old one. The old card offers it as its update (auto switch included) and hides once the new
+one is installed or the old one isn't; the old one can't be installed again. The replace (_replace)
+downloads the new module first, then runs the old one's uninstall hook, moves its data and config
+folders (data_dir(old), config_dir(old)) to the new key's when those don't exist yet, puts the new one
+in and runs its install hook, and drops the old folder, its kept previous version and its entry. The
+new entry keeps the old auto switch and "replaced" ({"from": key, "from_title": title}, until
+dismissed). A failed install puts everything back. No roll back across it: the old version isn't kept.
+Not in a git checkout, which renames by git.
+
 Run as `python3 -m movekit.modules CMD [KEY] [--delete-data]` from a kit root, it does one call with
 no window and prints the reply as JSON (cli()).
 
@@ -84,7 +96,7 @@ from pathlib import Path
 
 from movekit import paths, updater
 
-CORE_VERSION = "1.17.3"  # the hub-v* line; hub/hub_release.py's VERSION must match (check_modules)
+CORE_VERSION = "1.18.0"  # the hub-v* line; hub/hub_release.py's VERSION must match (check_modules)
 CORE = "core"
 CORE_PREFIX = "hub-v"
 CORE_ASSET = "hub-windows.zip"  # the core exe's release zip (Windows); Linux installs the source
@@ -186,6 +198,10 @@ def read_manifest(folder):
         raise ValueError("hud_card must be {\"title\": text, \"text\": text}")
     if m.get("group") is not None and m["group"] not in GROUPS:  # left unset: LEGACY_GROUPS, else "tool"
         raise ValueError(f"group must be one of {', '.join(GROUPS)}")
+    m.setdefault("replaces", [])
+    if not (isinstance(m["replaces"], list) and all(isinstance(k, str) and KEY_RE.match(k) and k not in (m["key"], CORE)
+                                                    for k in m["replaces"])):
+        raise ValueError("replaces must list other modules' keys")
     games = m.get("games")  # left unset: LEGACY_GAMES, else none shown
     if games is not None and not (isinstance(games, list) and games and len(set(games)) == len(games)
                                   and all(g in GAMES for g in games)):
@@ -424,11 +440,28 @@ class Manager:
 
     def known(self):
         """Keys the hub can offer: installed modules plus releases seen on GitHub, and module folders
-        here for another OS (shown greyed out)."""
+        here for another OS (shown greyed out). A module that has a replacement shows only while it
+        is installed and the new one isn't."""
         keys = set(self.available()) | set(self.local())
         if not self.checkout:
             keys |= {k for k in self.state.get("latest", {}) if k != CORE}
-        return sorted(keys)
+        installed = self.installed()
+        return sorted(k for k in keys if not self.replacer(k) or (k in installed and self.replacer(k) not in installed))
+
+    def replacer(self, key):
+        """The key of the module that replaces `key` (its module.json's "replaces"), here or in a
+        release seen on GitHub, or None."""
+        found = {k: m.get("replaces") or [] for k, m in self.local().items()}
+        if not self.checkout:
+            for k, info in self.state.get("latest", {}).items():
+                if k != CORE and k not in found:
+                    found[k] = ((info or {}).get("manifest") or {}).get("replaces") or []
+        return next((k for k, old in sorted(found.items()) if key in old and k != key), None)
+
+    def _replaces_installed(self, key):
+        """The installed module that `key` replaces, or None."""
+        known = self.local().get(key) or ((self.state.get("latest", {}).get(key) or {}).get("manifest") or {})
+        return next((k for k in known.get("replaces") or [] if k in self.installed()), None)
 
     # GitHub
 
@@ -503,6 +536,8 @@ class Manager:
             out["group"] = m["group"]
         if isinstance(m.get("games"), list) and m["games"] and all(g in GAMES for g in m["games"]):
             out["games"] = m["games"]
+        if isinstance(m.get("replaces"), list) and all(isinstance(k, str) and KEY_RE.match(k) for k in m["replaces"]):
+            out["replaces"] = [k for k in m["replaces"] if k not in (CORE, m.get("key"))]
         return out
 
     # release notes after an update
@@ -598,11 +633,22 @@ class Manager:
                 "needs": remote.get("needs", []), "os": remote.get("os"), "group": remote.get("group"),
                 "games": remote.get("games")}
             installed = key in self.installed()
+        replaced_by = self.replacer(key) if key != CORE and installed and not self.checkout else None
+        if replaced_by:
+            new_latest = self.state.get("latest", {}).get(replaced_by)
+            new_info = (new_latest or {}).get("manifest") or {}
+            replaced_by = {"key": replaced_by, "title": new_info.get("title", replaced_by),
+                           "can": bool(new_latest and new_latest.get("asset") and not self._too_new(new_latest)
+                                       and self.supports(new_info)),
+                           "waiting_for_core": self._too_new(new_latest)}
+            # the card offers the new module's release, and a failed replace is marked on its entry
+            latest = new_latest
+            entry = {**entry, "failed": self.state.get("modules", {}).get(replaced_by["key"], {}).get("failed")}
         supported = key == CORE or self.supports(manifest)
         group = "core" if key == CORE else manifest.get("group") or LEGACY_GROUPS.get(key, "tool")
         version = self.version(key) if installed else None
         pending = self.core_pending() if key == CORE else None
-        update = bool(installed and latest and newer(latest["tag"], pending or version))
+        update = bool(installed and latest and newer(latest["tag"], pending or version)) or bool(replaced_by)
         # a waiting mark counts only for the release that set it; a newer one may not need it
         waiting = (entry.get("waiting_for_core") if latest and entry.get("waiting_tag") == latest["tag"]
                    else None) or (self._too_new(latest) if key != CORE else None)
@@ -610,6 +656,8 @@ class Manager:
             can_update = False
         elif key == CORE:
             can_update = update and self.core_installer is not None
+        elif replaced_by:
+            can_update = replaced_by["can"]
         else:
             can_update = update and bool(latest.get("asset"))
         return {
@@ -628,6 +676,8 @@ class Manager:
             "previous": entry.get("previous") if not self.checkout else None,
             "failed": entry.get("failed"),
             "split_from": self._split_note(entry),
+            "replaced_by": replaced_by,
+            "replaced": self._replaced_note(entry),
             "restart": pending,  # the core only: installed, runs after the hub restarts
             "waiting_for_core": waiting,
             "needed_by": [k for k, m in self.installed().items() if key in m["needs"]],
@@ -644,9 +694,17 @@ class Manager:
         title = (self.available().get(src) or self.local().get(src) or {}).get("title", src)
         return {"from": src, "from_title": title, "error": note.get("error")}
 
+    def _replaced_note(self, entry):
+        """A card's "replaced": {"from", "from_title"} or None (see Replacing at the top)."""
+        note = entry.get("replaced")
+        if not isinstance(note, dict) or not isinstance(note.get("from"), str):
+            return None
+        return {"from": note["from"], "from_title": note.get("from_title") or note["from"]}
+
     def dismiss_split(self, key):
-        """Hide a card's split_from note."""
+        """Hide a card's split_from note, and its "replaced" note."""
         self._entry(key).pop("split_from", None)
+        self._entry(key).pop("replaced", None)
         self._save()
 
     def _too_new(self, latest):
@@ -746,6 +804,10 @@ class Manager:
         """Install a module that isn't installed: the newest release (or, in a git checkout, run
         its install hook from the checkout and show it again). A split_from note that said the
         install failed goes once it worked."""
+        old = None if self.checkout or key in self.installed() else self._replaces_installed(key)
+        if old:
+            self._replace(old, key)
+            return
         self._install(key)
         note = self.state.get("modules", {}).get(key, {}).get("split_from")
         if isinstance(note, dict) and note.get("error"):
@@ -755,6 +817,11 @@ class Manager:
     def _install(self, key):
         if key in self.installed():
             raise RuntimeError(f"{key} is already installed")
+        new = None if self.checkout else self.replacer(key)
+        if new:
+            title = (((self.state.get("latest", {}).get(new) or {}).get("manifest") or {}).get("title")
+                     or (self.local().get(new) or {}).get("title") or new)
+            raise RuntimeError(f"{key} is now {title}: install that instead")
         known = self.local().get(key) or (self.state.get("latest", {}).get(key) or {}).get("manifest") or {}
         if not self.supports(known):
             raise RuntimeError(f"{key} doesn't run on this OS ({', '.join(known['os'])} only)")
@@ -773,7 +840,12 @@ class Manager:
 
     def update(self, key):
         """Install the newest release of an installed module (or of the core), then the modules
-        its split_out hook names. Those come after the lock is let go (_install takes it again)."""
+        its split_out hook names. Those come after the lock is let go (_install takes it again).
+        A module with a replacement is replaced by it instead (Replacing at the top)."""
+        new = None if key == CORE or self.checkout or key not in self.installed() else self.replacer(key)
+        if new:
+            self._replace(key, new)
+            return
         self._update(key)
         if key != CORE:
             self._split_out(key)
@@ -900,6 +972,75 @@ class Manager:
             self._forget(key)
             if auto:  # the switch is the person's choice; it stays for a reinstall
                 self._entry(key)["auto"] = auto
+        self._save()
+
+    @_exclusive
+    def _replace(self, old, new):
+        """Put module `new` in for the installed module `old` it replaces (Replacing at the top)."""
+        if self.checkout:
+            raise RuntimeError("This copy is a git checkout: git renames its modules")
+        if old not in self.installed():
+            raise RuntimeError(f"{old} isn't installed")
+        if new in self.installed():
+            raise RuntimeError(f"{new} is already installed")
+        latest = self.check().get(new)
+        if not latest or not latest.get("asset"):
+            raise RuntimeError(f"No {new} module release on GitHub yet")
+        old_entry = dict(self._entry(old))
+        old_title = self.installed()[old]["title"]
+        entry = self._entry(new)
+        moved = []
+
+        def move(src, dst):
+            if src.exists() and not dst.exists():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(src), str(dst))
+                moved.append((src, dst))
+
+        def run():
+            staged = self._download(new, latest)
+            try:
+                manifest = read_manifest(staged)
+            except ValueError as e:
+                raise RuntimeError(f"The {latest['tag']} module is broken: {e}") from e
+            if old not in manifest["replaces"]:
+                raise RuntimeError(f"{latest['tag']} doesn't replace {old}")
+            if updater.parse_version(manifest["needs_core"]) > updater.parse_version(self.core_version):
+                entry["waiting_for_core"], entry["waiting_tag"] = manifest["needs_core"], latest["tag"]
+                raise RuntimeError(f"{latest['tag']} needs core {manifest['needs_core']}; update the core first")
+            entry.pop("waiting_for_core", None)
+            entry.pop("waiting_tag", None)
+            self._check_needs(new, manifest)
+            self._stop(old)
+            self._call(old, "uninstall")
+            try:
+                move(paths.data_dir(old), paths.data_dir(new))
+                move(paths.config_dir(old), paths.config_dir(new))
+                self._swap(new, staged, first=True)
+            except Exception:
+                for src, dst in reversed(moved):
+                    try:
+                        shutil.move(str(dst), str(src))
+                    except OSError:
+                        pass  # best effort: the error below is what the card shows
+                try:
+                    self._call(old, "install")
+                except Exception:  # noqa: BLE001, S110 - the first error is the one to report
+                    pass
+                raise
+
+        try:
+            self._mark(new, latest["tag"], run)
+        finally:
+            shutil.rmtree(self.data / "staging" / new, ignore_errors=True)
+        shutil.rmtree(self.folder(old), ignore_errors=True)
+        shutil.rmtree(self.data / "previous" / old, ignore_errors=True)
+        self._forget(old)
+        self._auto_changed.add(old)  # gone: the old switch in the file mustn't bring the entry back
+        if "auto" in old_entry:
+            entry["auto"] = bool(old_entry["auto"])
+            self._auto_changed.add(new)
+        entry["replaced"] = {"from": old, "from_title": old_title}
         self._save()
 
     # internals

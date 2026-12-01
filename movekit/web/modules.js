@@ -61,6 +61,10 @@
 			return c.can_install ? null
 				: el("div", { className: "mod-status muted", textContent: "No release of it on GitHub yet." });
 		}
+		if (c.replaced_by && !c.waiting_for_core) {
+			return el("div", { className: "mod-status new",
+				textContent: `${c.title} is now ${c.replaced_by.title}. Update installs it in its place and moves your settings and saved data over.` });
+		}
 		if (c.update) {
 			const text = c.checkout ? `${ver(c.latest.tag)} is out; git pull brings it.`
 				: `Update available: ${ver(c.latest.tag)}`;
@@ -109,6 +113,16 @@
 			row.append(ok);
 			node.append(row);
 		}
+		// installed in place of a module it's the new name of (module.json "replaces")
+		if (c.replaced) {
+			const row = el("div", { className: "mod-split" },
+				el("span", { textContent: `${c.replaced.from_title} is now ${c.title}. Your settings and saved data came along.` }));
+			const ok = el("button", { textContent: "Dismiss" });
+			ok.disabled = anyBusy;
+			ok.addEventListener("click", () => act("dismiss_split", { key: c.key }, c.key));
+			row.append(ok);
+			node.append(row);
+		}
 
 		if (!c.installed && c.can_install) {
 			button("Install", "primary", () => act("install", { key: c.key }, c.key));
@@ -124,7 +138,8 @@
 			});
 		}
 		if (c.can_update) {
-			button(`Update to ${ver(c.latest.tag)}`, "primary", () => act("update", { key: c.key }, c.key));
+			button(c.replaced_by ? `Update to ${c.replaced_by.title} ${ver(c.latest.tag)}` : `Update to ${ver(c.latest.tag)}`,
+				"primary", () => act("update", { key: c.key }, c.key));
 		}
 		if (c.can_rollback) {
 			button(c.previous ? `Roll back to ${ver(c.previous)}` : "Roll back", "",
