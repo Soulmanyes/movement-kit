@@ -362,27 +362,41 @@ def check_replay_feedback():
     def pt(x, duck=0):
         return [float(x), 0.0, 100.0, 0.0, 0.0, duck]  # pitch 0, yaw 0: the aim is +x
     maps = {"m": [{"c": "a", "s": "1", "p": [pt(0), pt(10), pt(20)]}]}
-    rep = paintlog.apply_lines(replay_lines(3, [(0, 0, 100), (10, 0, 88), (20, 0, 101.5)]), maps, "m")
+    rep = paintlog.apply_lines(replay_lines(3, [(0, 0, 100), (10, 0, 88), (20, 0, 99.1)]), maps, "m")
     p = maps["m"][0]["p"]
     expect((rep["moved"], rep["stuck"]), (1, 0), "one missed point found")
-    expect([len(p[0]), p[1][6:], len(p[2])], [6, [0.0, 1, 12.0], 6],
+    expect([len(p[0]), p[1][6:], len(p[2])], [6, [0.0, 1, 12.0, [0.0, -12.0]], 6],
            "only the missed one changes (12 low: written 12 higher); a small fall counts as placed")
     expect([round(v, 3) for v in paintlog.samples(maps["m"])[1]["pos"]], [10.0, 0.0, 48.0],
            "the import's lift less 12")
     paintlog.apply_lines(replay_lines(3, [(0, 0, 100), (10, 0, 100), (20, 0, 100)]), maps, "m")
-    expect(p[1][6:], [0.0, 1, 12.0], "a point that lands stays")
+    expect(p[1][6:], [0.0, 1, 12.0, [0.0, -12.0]], "a point that lands stays")
     # missed straight down every time: lifted _LIFT_TRIES times, then moved back, then given up
     seen = []
     for _ in range(paintlog.MAX_TRIES):
         x, y, z = paintlog.shift(p[1])
         paintlog.apply_lines(replay_lines(3, [(0, 0, 100), (x, y, z - 12), (20, 0, 100)]), maps, "m")
         seen.append(p[1][6:])
-    expect(seen, [[0.0, 2, 24.0], [-16.0, 3, 0.0], [-32.0, 4, 0.0], [0.0, -1, 0.0], [0.0, -1, 0.0]],
+    expect(seen, [[0.0, 2, 24.0, [12.0, -12.0]], [-16.0, 3, 0.0], [-32.0, 4, 0.0], [0.0, -1, 0.0], [0.0, -1, 0.0]],
            "lift, then back by the push and a margin (16 at least), then given up")
     expect((paintlog.stuck(maps["m"]), paintlog.samples(maps["m"])[1]["pos"]), (1, [10.0, 0.0, 36.0]),
            "a given-up point paints from its own spot")
     rep = paintlog.apply_lines(replay_lines(3, [(0, 0, 100), (9, 0, 0), (20, 0, 100)]), maps, "m")
     expect((rep["moved"], rep["stuck"], p[1][6:], len(p[0])), (0, 0, [0.0, -1, 0.0], 6), "given up stays given up")
+    # surf_torrential (2026-12-03): 12 low as usual, 11.8 high written 12 higher: halve the gap between the
+    # two, then settle on the lift that landed closest (not counted as stuck)
+    crease = {"m": [{"c": "a", "s": "1", "p": [pt(0)]}]}
+    c = crease["m"][0]["p"][0]
+    edge = 7.0  # below this lift the import lands 12 low, from it on lift high (made up)
+    lifts = []
+    for _ in range(7):
+        lift = paintlog._state(c)[2]
+        rep = paintlog.apply_lines(replay_lines(1, [(0, 0, 100 + (lift if lift >= edge else lift - 12))]), crease, "m")
+        lifts.append((c[7], c[8]))
+    expect(lifts, [(1, 12.0), (2, 6.0), (3, 9.0), (4, 7.5), (5, 6.75), (-2, 6.75), (-2, 6.75)],
+           "lifted, then halved between low and high until under 1 apart, then settled on the closest")
+    expect((c[9], c[10], paintlog.stuck(crease["m"]), rep["stuck"]), ([6.75, -5.25], [7.5, 7.5], 0, 0),
+           "closest low and high kept; settled isn't stuck")
     # pushed sideways: blocked where it is, so back along the aim (aiming 30 down: back is up), never forward
     side = {"m": [{"c": "a", "s": "1", "p": [[0.0, 0.0, 100.0, 30.0, 0.0, 0]]}]}
     paintlog.apply_lines(replay_lines(1, [(0, 20, 100)]), side, "m")

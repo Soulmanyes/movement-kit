@@ -17,9 +17,11 @@ Strokes the replay paints are not logged, so saving after a restore adds only th
 
 paint.json: {"version": 1, "maps": {map: [stroke, ...]}, "log": {"offset": n, "head": sha1, "map": last map},
              "plan": replay_plan(maps) as last written to savedlocs.txt (install.py)}
-stroke: {"c": "r g b a", "s": "size", "p": [[x, y, z, pitch, yaw, duck(, slide, tries, lift)], ...]}
+stroke: {"c": "r g b a", "s": "size", "p": [[x, y, z, pitch, yaw, duck(, slide, tries, lift, low, high)], ...]}
 slide: how far the point is moved along its aim (negative: back); tries: how many replays found it
-off, -1 once given up (all 0 again); lift: how much higher than usual its savestate is written.
+off, -1 once given up (all 0 again), -2 once settled on the best lift found (_adjust); lift: how much
+higher than usual its savestate is written; low, high: [lift, how far off] of the closest lift that
+landed too low and too high (null until seen).
 Standard library only.
 """
 import hashlib
@@ -137,7 +139,7 @@ def apply_lines(lines, maps, current=""):
         if got is None or (len(p) > 7 and p[7] < 0):
             continue
         p[6:] = _adjust(p, got)
-        report["moved" if p[7] > 0 else "stuck"] += 1
+        report["stuck" if p[7] == -1 else "moved"] += 1
     return report
 
 
@@ -208,12 +210,21 @@ LIFT_CROUCHED = 47.0
 # surface, so further back on that line paints the same mark (unless the eye was inside something behind
 # it). Never forward: that goes past the marked surface.
 _LAND_XY = 1.0  # how far a replayed point may land from its own spot and still count as placed
-_LAND_Z = 2.0  # the replay reads getpos a tick after the goto: up to a few frames of fall in the air
+_LAND_Z = 1.0  # the replay reads getpos a tick after the goto: a tick of fall in the air read 0.09
 _MARGIN = 4.0
 _STEP = 16.0  # the least a slide back moves
 _MAX_SLIDE = 512.0
 _LIFT_TRIES = 2
 MAX_TRIES = 5
+# The import's lift isn't the same everywhere (surf_torrential, 2026-12-03): points painted standing on the
+# ground at a crease landed 12 low written as usual and 11.8 high written 12 higher, while red lines on the
+# ramp landed right at +12. Lifting by the push alone flips such a point between the two. Once a lift
+# that lands low and one that lands high are known, the next tries halve the gap between them until it is
+# under _GAP, and the point settles (tries -2) on whichever of the two landed closest. Measured there:
+# 12 low at +0, 6 low at +6, 11.8 high at +12.
+SETTLED = -2
+_GAP = 1.0  # halving stops once the low and high lifts are this close
+_MAX_HALVINGS = 12  # a safety stop on tries for a point between a low and a high lift
 
 
 def _aim(p):
@@ -222,9 +233,9 @@ def _aim(p):
 
 
 def _state(p):
-    """[slide, tries, lift] of a point."""
-    s = [0.0, 0, 0.0]
-    s[:len(p[6:9])] = p[6:9]
+    """[slide, tries, lift, low, high] of a point."""
+    s = [0.0, 0, 0.0, None, None]
+    s[:len(p[6:11])] = p[6:11]
     return s
 
 
@@ -241,20 +252,30 @@ def _landed(p, got):
 
 
 def _adjust(p, got):
-    """[slide, tries, lift] for a point a replay found off its spot, at got (getpos's x, y, z)."""
-    slide, tries, lift = _state(p)
+    """[slide, tries, lift(, low, high)] for a point a replay found off its spot, at got (getpos's x, y, z)."""
+    slide, tries, lift, low, high = _state(p)
+    push = [g - w for g, w in zip(got, shift(p), strict=True)]
+    if not slide and abs(push[0]) <= _LAND_XY and abs(push[1]) <= _LAND_XY:
+        if push[2] < 0:
+            low = [lift, push[2]]
+        else:
+            high = [lift, push[2]]
+        if low and high:
+            if tries + 1 >= _MAX_HALVINGS or abs(high[0] - low[0]) <= _GAP:
+                best = min(low, high, key=lambda b: abs(b[1]))
+                return [0.0, SETTLED, best[0], low, high]
+            return [0.0, tries + 1, (low[0] + high[0]) / 2, low, high]
+        if tries < _LIFT_TRIES:
+            return [0.0, tries + 1, lift - push[2], *([low, high] if high else [low])]
     if tries + 1 >= MAX_TRIES:
         return [0.0, -1, 0.0]
-    push = [g - w for g, w in zip(got, shift(p), strict=True)]
-    if not slide and tries < _LIFT_TRIES and abs(push[0]) <= _LAND_XY and abs(push[1]) <= _LAND_XY:
-        return [0.0, tries + 1, lift - push[2]]
     size = math.sqrt(sum(v * v for v in push))
     return [max(-_MAX_SLIDE, slide - max(_STEP, size + _MARGIN)), tries + 1, 0.0]
 
 
 def stuck(strokes):
     """How many points nothing placed."""
-    return sum(1 for s in strokes for p in s["p"] if len(p) > 7 and p[7] < 0)
+    return sum(1 for s in strokes for p in s["p"] if len(p) > 7 and p[7] == -1)
 
 
 def samples(strokes):
