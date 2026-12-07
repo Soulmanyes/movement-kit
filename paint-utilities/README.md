@@ -24,7 +24,7 @@ Steps your paint colour through a list of colours with keys, set up in the Paint
 - **With a toggle key**: a press switches the next and previous colour keys to the colours, the next press switches them back. Nothing is painted while you choose.
 - **Own keys**: one or two keys that always step the colour, with no holding or toggling, for anyone who doesn't want the wheel for it. With only a next key, it wraps around.
 
-The colours are a list on the hub page (click one to change it, add or remove them). A colour change in the middle of a stroke starts a new stroke, so saved paint comes back in the right colours.
+The colours are a list on the hub page (click one to change it, drag it to another place in the order, add or remove them). A colour change in the middle of a stroke starts a new stroke, so saved paint comes back in the right colours.
 
 What the picked keys did before is read from `config.cfg` and put back: when you let go of the paint key, when you switch the toggle off, at every game start, and in `config.cfg` when the cycle stops using a key or Paint Utilities is uninstalled.
 
@@ -35,7 +35,7 @@ What the picked keys did before is read from `config.cfg` and put back: when you
 The hub's Paint Utilities section also has **Save paint**, **Load paint** and **Delete saved paint** buttons that run these commands in the open game, on the map you are on. They reach the game only when it was started through the kit with [Source Yaw](../sourceyaw/) installed; otherwise they show the command to type.
 
 1. Turn on **Save paint**, and start the game with the kit's Steam launch option (the Paint Utilities section shows it, with a Copy button). A key you bind to paint later is picked up at the next game start.
-2. `mk_savepaint` saves all paint you made on this map since the game started, map reloads included. Save before you quit the game: paint you didn't save is gone after it.
+2. `mk_savepaint` saves all paint you made on this map since the game started, map reloads included. Save before you quit the game: paint you didn't save is gone after it. The hub shows how many decals were saved before you restart the game: the **Save paint** button's answer says how many that save added, and the saved paint list has each map's count.
 3. After the next game start, on that map, type `mk_loadpaint`. Keep the mouse still until the console says `paint restored`: moving it moves the marks.
 4. `mk_clearpaint` drops this map's saved paint. What is on screen stays until the map reloads.
 
@@ -45,7 +45,7 @@ The hub's Paint Utilities section also has **Save paint**, **Load paint** and **
 - If some paint still comes back off, load it once, restart the game and load it again. Each load notes where each spot ended up, and the next game start corrects the ones that were off: it writes them higher or lower, or moves them back along your aim, which paints the same mark. A spot that comes out too low at one height and too high at the next (the game places it differently near a floor or a crease) gets the height halfway between at each later start, until it settles on the closest one. Spots it can't place after a few tries are counted in the console message.
 - Don't paint from inside teleports, boosters or other triggers that move you, or from moving platforms and doors.
 
-The Paint Utilities section in the hub lists the maps with saved paint. Each has a **Delete** button that deletes that map's saved paint after you confirm, from any map and with the game open or closed. A game that is open can still load it until `panorama_reload` or a restart.
+The Paint Utilities section in the hub lists the maps with saved paint and how many decals each has, paint saved since the last game start included, and how many of them `mk_loadpaint` can paint now (the rest come after the next game start). The list is read again when the hub window comes to the front, so a save typed in the console shows there too. Each map has a **Delete** button that deletes that map's saved paint after you confirm, from any map and with the game open or closed. A game that is open can still load it until `panorama_reload` or a restart.
 
 ## What it changes in the game folder
 

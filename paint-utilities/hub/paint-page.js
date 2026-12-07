@@ -29,8 +29,12 @@
 		}
 		box.classList.remove("muted");
 		for (const m of maps) {
-			const parts = [`${m.strokes} stroke${m.strokes === 1 ? "" : "s"}, ${m.points} points`,
-				!loadOn ? "loading is off" : m.ready ? "mk_loadpaint brings it back" : "comes back after the next game start"];
+			const later = m.decals - m.ready;
+			const parts = [`${m.decals} decal${m.decals === 1 ? "" : "s"} in ${m.strokes} stroke${m.strokes === 1 ? "" : "s"}`,
+				!loadOn ? "loading is off"
+					: !later ? "mk_loadpaint brings it back"
+					: !m.ready ? "comes back after the next game start"
+					: `mk_loadpaint brings back ${m.ready}, the other ${later} after the next game start`];
 			if (m.stuck) parts.push(`${m.stuck} points couldn't be placed`);
 			box.append(el("div", { className: "ps-map" }, el("b", { textContent: m.map }),
 				el("span", { className: "muted", textContent: parts.join(" · ") }),
@@ -105,6 +109,10 @@
 		}
 	}
 	for (const w of ["save", "load", "clear"]) $("ps-run-" + w).onclick = () => run(w);
+
+	// a save typed in the game's console shows in the list when the hub window comes to the front again;
+	// only the list, so nothing else on the page (an open colour picker) is redrawn
+	window.addEventListener("focus", () => call("load", {}, "Couldn't load").then((data) => showSaved(data.saved)));
 
 	$("ps-save").onchange = changed;
 	$("ps-load-off").onchange = changed;

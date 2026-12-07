@@ -21,6 +21,9 @@ paint back. So drop() also notes where yaw.log ended at that moment, and read_lo
 that point of the log: a save before it is undone, one after it counts. Unlike MK_PAINT_CLEAR this keeps the
 pending strokes, so mk_savepaint after a Delete still saves what was painted before it.
 
+The hub shows the paint saved since the last game start, decals counted, before that start: peek() reads
+the log onto a copy of paint.json and writes nothing.
+
 paint.json: {"version": 1, "maps": {map: [stroke, ...]}, "log": {"offset": n, "head": sha1, "map": last map},
              "plan": replay_plan(maps) as last written to savedlocs.txt (install.py),
              "drops": [{"map", "at": yaw.log's size then, "head": _head(log, at), "strokes": what was saved}]
@@ -199,6 +202,14 @@ def read_log(log_path, data):
     data["log"] = {"offset": start + end, "head": _head(log_path, start + end), "map": report["map"]}
     data.pop("drops", None)
     return report
+
+
+def peek(log_path, data):
+    """read_log on a copy of data, for the hub to show paint saved since the last game start before the
+    restart: (the copy, read_log's report). data and paint.json stay as they are, so the next game start
+    still reads that part of the log."""
+    data = json.loads(json.dumps(data))
+    return data, read_log(log_path, data)
 
 
 def _cuts(log_path, drops, start, size):

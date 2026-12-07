@@ -16,6 +16,8 @@
   aliases and +mkpaint binds for config.cfg's +paint keys (and +mkpaint keys, after the game wrote them back);
   --launch reads yaw.log and writes savedlocs.txt, a plain install doesn't; uninstall binds +paint back and
   takes the zzpaint_ blocks out, and binds the colour cycle's keys back.
+- hub_section: the saved paint list counts decals saved since the last game start (paintlog.peek) and how many
+  are ready; the Save button's answer says how many decals that save added; paint.json stays untouched.
 - colorcycle: settings cleaning and problems, the ring (starting at the game's colour), the swap aliases (a
   bind with spaces through a wrapper alias, an unbound key unbound again), what a key did before when
   config.cfg has ours (a game quit while cycling), putting keys back. Through install: hold binds the paint
@@ -251,6 +253,7 @@ def check_install(tmp):
     # the hub's buttons: sent through the net console, the game's echo read back from yaw.log
     section = hub.local_import(HERE / "hub_section.py", "hub_section")
     sent = []
+    answers = []  # what the game writes into yaw.log for each command sent
 
     class Net:
         @staticmethod
@@ -261,12 +264,28 @@ def check_install(tmp):
         def send(game_key, command, config):
             sent.append(command)
             with open(log, "a") as f:
-                f.write("] mk_clearpaint\n[vstdlib] Paint Utilities: cleared the saved paint on surf_a \n")
+                f.write(answers.pop(0))
             return True
 
     section._netcon = lambda: (Net, tmp)
+    # paint saved since the last game start: counted in the list and the Save button's answer, paint.json untouched
+    stored = inst.data_file().read_bytes()
+    expect(section.saved(), [{"map": "surf_a", "strokes": 1, "decals": 3, "stuck": 0, "ready": 3}],
+           "list: the paint the last game start wrote in")
+    with open(log, "a") as f:
+        f.write("\n".join([*stroke(5, n=4), ""]))
+    saved_answer = "] mk_savepaint\n[panorama] MK_PAINT_SAVE\n[vstdlib] Paint Utilities: saved the paint on surf_a \n"
+    answers += [saved_answer, saved_answer]
+    expect(section.run("save")["messages"][1],
+           "Saved 4 decals on surf_a (7 in all). They come back with mk_loadpaint after the next game start",
+           "Save button: the decals this save added")
+    expect(section.saved()[0]["decals"], 7, "list: a save since the last game start counted")
+    expect(section.run("save")["messages"][1], "No new decals on surf_a since the last save (7 saved in all)",
+           "Save button: nothing new")
+    expect(inst.data_file().read_bytes(), stored, "the hub's count writes nothing to paint.json")
+    answers.append("] mk_clearpaint\n[vstdlib] Paint Utilities: cleared the saved paint on surf_a \n")
     expect(section.run("clear"), {"sent": True, "messages": ["cleared the saved paint on surf_a"]}, "button: the game's answer")
-    expect(sent, ["mk_clearpaint"], "button: the command sent")
+    expect(sent, ["mk_savepaint", "mk_savepaint", "mk_clearpaint"], "button: the commands sent")
     section._netcon = lambda: None
     expect(section.run("load"), {"sent": False, "messages": [section.NOT_OPEN, "mk_loadpaint"]},
            "button without the net console: the command to type")

@@ -1,6 +1,8 @@
 """Paint Utilities' hub section (movekit/hub.py): what it does, its two switches (install.read_settings),
-how to use it, the Steam launch option it needs, and the paint saved per map (paint.json, written at each
-game start by install.py --launch).
+how to use it, the Steam launch option it needs, and the paint saved per map with its decal count
+(paint.json, written at each game start by install.py --launch, with what yaw.log has saved since read on
+top of it without writing it: _paint, paintlog.peek). The Save button's answer adds how many decals that
+save added.
 
 The colour cycle (colorcycle.py): its mode (off, hold the paint key, toggle key), the keys that step the
 ring while cycling, own keys that always step it, the toggle key and the palette, saved together by
@@ -52,15 +54,59 @@ def launch_option():
     return launchopt.offer("momentum")
 
 
+_peeked = [None, None]  # [key, (data, report)]: _paint()'s last answer and the files' state it was for
+
+
+def _paint():
+    """paint.json with yaw.log's unread part on it (paintlog.peek), without writing anything: paint saved
+    since the last game start shows before the next one. Cached while neither file changes, as a long
+    session's log takes a few tenths of a second to read. Returns (data, read_log's report or None)."""
+    inst, pl = _install(), _paintlog()
+    path = inst.data_file()
+    game = inst.find_game()
+    log = Path(game) / "yaw.log" if game else None
+    key = []
+    for f in (path, log):
+        try:
+            st = f.stat()
+            key.append((str(f), st.st_size, st.st_mtime_ns))
+        except (OSError, AttributeError):
+            key.append(None)
+    if _peeked[0] != key:
+        data = pl.load(path)
+        _peeked[:] = [key, pl.peek(log, data) if key[1] else (data, None)]
+    return _peeked[1]
+
+
+def _decals(strokes):
+    return sum(len(x["p"]) for x in strokes)
+
+
 def saved():
-    """[{map, strokes, points, ready, stuck}] from paint.json, by map name. ready: written into the game
-    at the last game start, so mk_loadpaint has it; else it comes after the next one."""
+    """[{map, strokes, decals, ready, stuck}] by map name, with paint saved since the last game start
+    (_paint). decals: one per point the replay goes to; ready: how many of them the last game start wrote
+    into the game, so mk_loadpaint paints them now; the rest come after the next one."""
     pl = _paintlog()
-    data = pl.load(_install().data_file())
+    data = _paint()[0]
     plan = data.get("plan") or {}
-    return [{"map": m, "strokes": len(s), "points": sum(len(x["p"]) for x in s), "ready": bool(plan.get(m)),
-             "stuck": pl.stuck(s)}
+    return [{"map": m, "strokes": len(s), "decals": _decals(s), "stuck": pl.stuck(s),
+             "ready": sum(r[2] for r in plan.get(m) or [] if isinstance(r, list) and len(r) > 2)}
             for m, s in sorted(data.get("maps", {}).items()) if s]
+
+
+def _save_note(before):
+    """The line under mk_savepaint's answer: how many decals this save added on its map and how many the
+    map has. before: _paint()'s maps from before the command."""
+    data, rep = _paint()
+    if not rep or not rep["saved"]:
+        return None
+    m = rep["saved"][-1]
+    total = _decals(data["maps"].get(m, []))
+    added = total - _decals(before.get(m, []))
+    if added <= 0:
+        return f"No new decals on {m} since the last save ({total} saved in all)"
+    return (f"Saved {added} decal{'' if added == 1 else 's'} on {m} ({total} in all). "
+            "They come back with mk_loadpaint after the next game start")
 
 
 def delete(name):
@@ -113,6 +159,7 @@ def run(what):
         start = log.stat().st_size
     except OSError:
         start = 0
+    before = _paint()[0]["maps"] if what == "save" else None
     if not net[0].send(GAME, command, net[1]):
         return {"sent": False, "messages": [NOT_OPEN, command]}
     end = time.monotonic() + REPLY_S
@@ -120,7 +167,8 @@ def run(what):
         time.sleep(0.1)
         found = _replies(log, start)
         if found:
-            return {"sent": True, "messages": found}
+            note = _save_note(before) if before is not None else None
+            return {"sent": True, "messages": found + ([note] if note else [])}
     return {"sent": True, "messages": [f"Sent {command}"]}
 
 

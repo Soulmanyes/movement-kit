@@ -43,21 +43,93 @@ const psCycle = (() => {
 		}[s.cycle_mode];
 	}
 
+	// A colour edit never redraws the palette: WebKitGTK fires change at the first press in its picker, and a
+	// redraw then would throw away the input the open picker is bound to, so the rest of a drag in it was lost
+	// and the first press's colour kept. Add, remove, reset and reorder redraw, with no picker open.
 	function showPalette() {
 		const box = $("pc-palette");
 		box.replaceChildren(...s.palette.map((c, i) => {
-			const pick = el("input", { type: "color", value: hex(c), title: c.join(" ") });
-			pick.onchange = () => {
+			const pick = el("input", { type: "color", value: hex(c), title: c.join(" ") + ". Drag to reorder" });
+			pick.oninput = pick.onchange = () => {
 				s.palette[i] = fromHex(pick.value, c[3]);
-				save();
+				pick.title = s.palette[i].join(" ") + ". Drag to reorder";
+				onChange();
 			};
 			const drop = el("button", { textContent: "×", title: "Remove", disabled: s.palette.length < 2 });
 			drop.onclick = () => {
 				s.palette.splice(i, 1);
 				save();
 			};
-			return el("div", { className: "pc-swatch" }, pick, drop);
+			const swatch = el("div", { className: "pc-swatch" }, pick, drop);
+			swatch.dataset.i = i;
+			return swatch;
 		}));
+	}
+
+	// The colours can be dragged into another order, with pointer events as hub.js's dragOrder (HTML5 drag and
+	// drop didn't work in the hub's WebKitGTK window). A press becomes a drag once it moves a few pixels, so a
+	// plain click still opens the picker; the dragged colour takes the place of the one under the pointer.
+	// Escape puts it back.
+	function dragPalette(box) {
+		let swatch = null;    // the swatch pressed
+		let startX = 0, startY = 0;
+		let dragging = false;
+		let eatClick = false; // the click a drag's release makes must not open the picker or remove a colour
+
+		const stop = (keep) => {
+			if (!swatch) return;
+			const was = dragging;
+			swatch.classList.remove("dragging");
+			box.classList.remove("pc-dragging");
+			swatch = null;
+			dragging = false;
+			if (!was) return;
+			eatClick = true;
+			setTimeout(() => { eatClick = false; }, 0);
+			const order = [...box.children].map((n) => Number(n.dataset.i));
+			if (!keep || order.every((v, i) => v === i)) return showPalette(); // put back, or nothing moved
+			s.palette = order.map((i) => s.palette[i]);
+			save();
+		};
+
+		box.addEventListener("dragstart", (e) => e.preventDefault());
+		box.addEventListener("pointerdown", (e) => {
+			const sw = e.target.closest(".pc-swatch");
+			if (!sw || e.button !== 0) return;
+			swatch = sw;
+			startX = e.clientX;
+			startY = e.clientY;
+		});
+		box.addEventListener("pointermove", (e) => {
+			if (!swatch) return;
+			if (!(e.buttons & 1)) return stop(false); // let go outside the window
+			if (!dragging) {
+				if (Math.hypot(e.clientX - startX, e.clientY - startY) < 5) return;
+				dragging = true;
+				swatch.setPointerCapture(e.pointerId);
+				swatch.classList.add("dragging");
+				box.classList.add("pc-dragging");
+			}
+			const over = [...box.children].find((n) => {
+				if (n === swatch) return false;
+				const r = n.getBoundingClientRect();
+				return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+			});
+			if (!over) return;
+			const kids = [...box.children];
+			box.insertBefore(swatch, kids.indexOf(over) > kids.indexOf(swatch) ? over.nextSibling : over);
+		});
+		box.addEventListener("pointerup", () => stop(true));
+		box.addEventListener("pointercancel", () => stop(false));
+		box.addEventListener("lostpointercapture", () => stop(true));
+		box.addEventListener("click", (e) => {
+			if (!eatClick) return;
+			e.preventDefault();
+			e.stopPropagation();
+		}, true);
+		document.addEventListener("keydown", (e) => {
+			if (e.key === "Escape" && dragging) stop(false);
+		});
 	}
 
 	function showHud(hud) {
@@ -114,6 +186,7 @@ const psCycle = (() => {
 	$("pc-own-next-clear").onclick = () => { s.own_keys.next = ""; save(); };
 	$("pc-own-prev-change").onclick = () => pickKey("Own previous colour key", (k) => (s.own_keys.prev = k));
 	$("pc-own-prev-clear").onclick = () => { s.own_keys.prev = ""; save(); };
+	dragPalette($("pc-palette"));
 	$("pc-add").onclick = () => {
 		s.palette.push([255, 255, 255, 255]);
 		save();
