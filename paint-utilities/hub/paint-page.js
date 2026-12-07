@@ -33,7 +33,23 @@
 				!loadOn ? "loading is off" : m.ready ? "mk_loadpaint brings it back" : "comes back after the next game start"];
 			if (m.stuck) parts.push(`${m.stuck} points couldn't be placed`);
 			box.append(el("div", { className: "ps-map" }, el("b", { textContent: m.map }),
-				el("span", { className: "muted", textContent: parts.join(" · ") })));
+				el("span", { className: "muted", textContent: parts.join(" · ") }),
+				el("button", { textContent: "Delete", title: `Delete the saved paint on ${m.map}`,
+					onclick: (e) => drop(m.map, e.target) })));
+		}
+	}
+
+	// one map's Delete in the saved paint list (hub_section.delete), after an are-you-sure
+	async function drop(map, btn) {
+		if (!confirm(`Are you sure you want to delete the saved paint on ${map}? This can't be undone.\n\n` +
+			"A game that is open can still load it until panorama_reload or a restart."))
+			return;
+		btn.disabled = true;
+		try {
+			show(await call("delete", { name: map }, "Not deleted"));
+			toast(`Deleted the saved paint on ${map}`);
+		} finally {
+			btn.disabled = false;
 		}
 	}
 

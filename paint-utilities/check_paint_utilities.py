@@ -6,6 +6,8 @@
   MK_PAINT_CLEAR drops saved and pending, an unsaved stroke on another map is dropped.
 - paintlog.read_log: the first run only bookmarks the end; later runs read only new lines, a cut last line
   waits; a new log (other head) is read from the start.
+- paintlog.drop (the hub's Delete): a save logged before it doesn't bring the paint back at the next read, a
+  save after it counts, strokes pending at the Delete still save; one noted in a replaced log is dropped.
 - savedlocs.rewrite_text: an untouched file stays byte for byte; zzpaint_ blocks are replaced, never
   duplicated; a cut-short restore's leftovers (a run from the first paint sample on) in a map block go and
   the rest is renumbered, a lone savestate on a paint sample stays; entries carry zero velocity and
@@ -110,6 +112,27 @@ def check_read_log(tmp):
     log.write_text("\n".join(["[engine] Host_NewGame on map surf_c", *stroke(0), "[panorama] MK_PAINT_SAVE", ""]))
     paintlog.read_log(log, data)
     expect(list(data["maps"]), ["surf_c"], "a new log read from the start")
+
+    # the hub's Delete while the log holds a save not read yet
+    with open(log, "a") as f:
+        f.write("\n".join(["[engine] Host_NewGame on map surf_c", *stroke(1), "[panorama] MK_PAINT_SAVE",
+                           *stroke(2), ""]))
+    expect(paintlog.drop(data, "surf_x", log), False, "drop: a map without saved paint")
+    expect((paintlog.drop(data, "surf_c", log), data["maps"], len(data["drops"])), (True, {}, 1), "drop: gone at once")
+    with open(log, "a") as f:
+        f.write("\n".join([*stroke(3), "[panorama] MK_PAINT_SAVE", ""]))
+    paintlog.read_log(log, data)
+    expect(([s["p"][0][0] for s in data["maps"]["surf_c"]], "drops" in data), ([2, 3], False),
+           "drop: the save before it stays undone, strokes pending at it and after it save")
+    paintlog.drop(data, "surf_c", log)
+    paintlog.read_log(log, data)
+    expect("surf_c" in data["maps"], False, "drop: with nothing logged after it")
+    with open(log, "a") as f:
+        f.write("\n".join(["[engine] Host_NewGame on map surf_c", *stroke(4), "[panorama] MK_PAINT_SAVE", ""]))
+    paintlog.drop(data, "surf_c", log)
+    log.write_text("\n".join(["[engine] Host_NewGame on map surf_c", *stroke(5), "[panorama] MK_PAINT_SAVE", ""]))
+    paintlog.read_log(log, data)
+    expect([s["p"][0][0] for s in data["maps"]["surf_c"]], [5], "drop: one from a replaced log is left out")
 
 
 def check_savedlocs():
@@ -247,6 +270,19 @@ def check_install(tmp):
     section._netcon = lambda: None
     expect(section.run("load"), {"sent": False, "messages": [section.NOT_OPEN, "mk_loadpaint"]},
            "button without the net console: the command to type")
+
+    # the saved paint list's Delete: out of paint.json and the plan at once; the next launch takes the block out
+    expect(section.delete("surf_a")["saved"], [], "Delete: the list without the map")
+    expect(("= {};" in own.read_text(), "surf_a" in paintlog.load(inst.data_file())["maps"]), (True, False),
+           "Delete: installed again without it in the plan")
+    try:
+        section.delete("surf_a")
+        fail("Delete of a map without saved paint must raise")
+    except ValueError:
+        pass
+    inst.install(game, quiet=True, launch=True)
+    expect(((game / "savedlocs.txt").read_text(), "surf_a" in paintlog.load(inst.data_file())["maps"]),
+           (SAVEDLOCS, False), "Delete: block out at the next launch, the save in yaw.log doesn't bring it back")
 
     check_cycle_install(inst, game, config, autoexec, keys)
 

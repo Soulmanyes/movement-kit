@@ -10,6 +10,10 @@ restart. key_notes says what each picked key does in config.cfg now. The Paint H
 cycle's state in game; the page offers to install it through the Modules page's calls (hub.modules in
 the page's JS), so here only whether it's installed.
 
+Each map in the saved paint list has a Delete button (delete): it takes that map's paint out of paint.json
+at once (paintlog.drop, which keeps it from coming back with an mk_savepaint still unread in yaw.log) and
+installs again, so the HUD script's plan drops it after panorama_reload or the next game start.
+
 The Save, Load and Delete buttons run mk_savepaint, mk_loadpaint and mk_clearpaint in the open game
 through Source Yaw's net console (sourceyaw/netcon.py, as Sens Converter does), which is there only when
 the game was started through the kit with Source Yaw installed. The game's answer (its "Paint Utilities: ..."
@@ -57,6 +61,21 @@ def saved():
     return [{"map": m, "strokes": len(s), "points": sum(len(x["p"]) for x in s), "ready": bool(plan.get(m)),
              "stuck": pl.stuck(s)}
             for m, s in sorted(data.get("maps", {}).items()) if s]
+
+
+def delete(name):
+    """The saved paint list's Delete: drops the map's saved paint (paintlog.drop) and installs again for
+    the HUD script's plan. Returns load()'s data."""
+    inst, pl = _install(), _paintlog()
+    path = inst.data_file()
+    data = pl.load(path)
+    game = inst.find_game()
+    if not isinstance(name, str) or not pl.drop(data, name, game / "yaw.log" if game else None):
+        raise ValueError(f"No saved paint on {name}")
+    pl.save(path, data)
+    if game is not None:
+        inst.install(game, quiet=True)
+    return load()
 
 
 def _netcon():
@@ -198,6 +217,7 @@ SECTION = {
     "title": "Paint Utilities",
     "os": ["linux", "win32"],
     "page": "hub/index.html",
-    "api": {"load": load, "apply": apply, "launch_option": launch_option, "run": run, "key_notes": key_notes},
+    "api": {"load": load, "apply": apply, "launch_option": launch_option, "run": run, "key_notes": key_notes,
+            "delete": delete},
     "order": 40,
 }

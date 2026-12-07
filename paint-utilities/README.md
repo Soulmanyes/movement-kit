@@ -45,7 +45,7 @@ The hub's Paint Utilities section also has **Save paint**, **Load paint** and **
 - If some paint still comes back off, load it once, restart the game and load it again. Each load notes where each spot ended up, and the next game start corrects the ones that were off: it writes them higher or lower, or moves them back along your aim, which paints the same mark. A spot that comes out too low at one height and too high at the next (the game places it differently near a floor or a crease) gets the height halfway between at each later start, until it settles on the closest one. Spots it can't place after a few tries are counted in the console message.
 - Don't paint from inside teleports, boosters or other triggers that move you, or from moving platforms and doors.
 
-The Paint Utilities section in the hub lists the maps with saved paint.
+The Paint Utilities section in the hub lists the maps with saved paint. Each has a **Delete** button that deletes that map's saved paint after you confirm, from any map and with the game open or closed. A game that is open can still load it until `panorama_reload` or a restart.
 
 ## What it changes in the game folder
 

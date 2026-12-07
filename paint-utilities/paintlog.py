@@ -15,8 +15,16 @@ A stroke is pending until MK_PAINT_SAVE on its map adds every pending stroke of 
 reloads included) to the saved paint. MK_PAINT_CLEAR drops the map's saved paint and pending strokes.
 Strokes the replay paints are not logged, so saving after a restore adds only the new ones.
 
+The hub's Delete in the saved paint list (drop()) takes a map's saved paint out of paint.json at once, but
+the log is read only at the next game start, and an mk_savepaint in it from before the Delete would add the
+paint back. So drop() also notes where yaw.log ended at that moment, and read_log() deletes the map again at
+that point of the log: a save before it is undone, one after it counts. Unlike MK_PAINT_CLEAR this keeps the
+pending strokes, so mk_savepaint after a Delete still saves what was painted before it.
+
 paint.json: {"version": 1, "maps": {map: [stroke, ...]}, "log": {"offset": n, "head": sha1, "map": last map},
-             "plan": replay_plan(maps) as last written to savedlocs.txt (install.py)}
+             "plan": replay_plan(maps) as last written to savedlocs.txt (install.py),
+             "drops": [{"map", "at": yaw.log's size then, "head": _head(log, at), "strokes": what was saved}]
+                      (drop(), until the next read_log)}
 stroke: {"c": "r g b a", "s": "size", "p": [[x, y, z, pitch, yaw, duck(, slide, tries, lift, low, high)], ...]}
 slide: how far the point is moved along its aim (negative: back); tries: how many replays found it
 off, -1 once given up (all 0 again), -2 once settled on the best lift found (_adjust); lift: how much
@@ -84,6 +92,10 @@ def apply_lines(lines, maps, current=""):
     seen = {}  # id(point): (point, landed where it should) from the last replay that reached it
     report = {"saved": [], "cleared": [], "strokes": 0}
     for line in lines:
+        if isinstance(line, tuple):  # ("drop", map): deleted in the hub at this point of the log (read_log)
+            maps.pop(line[1], None)
+            report["cleared"].append(line[1])
+            continue
         m = _MAP.search(line)
         if m:
             current = m.group(1).lower()
@@ -151,28 +163,74 @@ def _head(path, n):
 
 
 def read_log(log_path, data):
-    """Adds the log's new part (since data["log"]) to data. The first run only bookmarks the end, so a
-    log from before the install adds nothing. Returns apply_lines' report, or None when nothing was read."""
+    """Adds the log's new part (since data["log"]) to data, with the hub's deletes (data["drops"]) in place.
+    The first run only bookmarks the end, so a log from before the install adds nothing. Returns
+    apply_lines' report, or None when nothing was read."""
     log_path = Path(log_path)
     try:
         size = log_path.stat().st_size
         mark = data.get("log") or {}
         if "offset" not in mark:
             data["log"] = {"offset": size, "head": _head(log_path, size)}
+            data.pop("drops", None)
             return None
         start = mark.get("offset", 0)
         if start > size or mark.get("head") != _head(log_path, start):
             start = 0  # a new or emptied log
+        cuts = _cuts(log_path, data.get("drops"), start, size)
     except OSError:
         return None
     with open(log_path, "rb") as f:
         f.seek(start)
         raw = f.read()
     end = raw.rfind(b"\n") + 1  # a cut last line waits for the next run
-    text = raw[:end].decode("utf-8", errors="replace")
-    report = apply_lines(text.splitlines(), data["maps"], mark.get("map", "") if start else "")
+    lines, prev = [], 0
+    for at, name in cuts:
+        rel = min(at - start, end)
+        if rel > 0 and raw[rel - 1:rel] != b"\n":  # not at a line's start (the log grew mid-line): after it
+            nl = raw.find(b"\n", rel)
+            rel = nl + 1 if 0 <= nl < end else end
+        rel = max(rel, prev)
+        lines += raw[prev:rel].decode("utf-8", errors="replace").splitlines()
+        lines.append(("drop", name))
+        prev = rel
+    lines += raw[prev:end].decode("utf-8", errors="replace").splitlines()
+    report = apply_lines(lines, data["maps"], mark.get("map", "") if start else "")
     data["log"] = {"offset": start + end, "head": _head(log_path, start + end), "map": report["map"]}
+    data.pop("drops", None)
     return report
+
+
+def _cuts(log_path, drops, start, size):
+    """[(byte offset, map)] of the drops that belong to the log's unread part, in order. One noted in a log
+    that has since been replaced, or before the bookmark, has nothing left to undo, so it is left out."""
+    out = []
+    for d in drops if isinstance(drops, list) else []:
+        at = d.get("at") if isinstance(d, dict) else None
+        if (isinstance(at, int) and start <= at <= size and isinstance(d.get("map"), str)
+                and d.get("head") == _head(log_path, at)):
+            out.append((at, d["map"]))
+    return sorted(out, key=lambda c: c[0])
+
+
+def drop(data, name, log_path=None):
+    """The hub's Delete: takes the map's saved paint out of data["maps"] and the plan, and notes where
+    log_path (yaw.log) ends now, for read_log. Returns False when the map has no saved paint."""
+    strokes = data["maps"].pop(name, None)
+    if not strokes:
+        return False
+    plan = data.get("plan")
+    if isinstance(plan, dict):
+        plan.pop(name, None)
+    at = head = None
+    if log_path is not None:
+        try:
+            at = Path(log_path).stat().st_size
+            head = _head(log_path, at)
+        except OSError:
+            at, head = 0, hashlib.sha1(b"").hexdigest()  # no log yet: the delete comes before all of it
+    data.setdefault("drops", []).append({"map": name, "at": at, "head": head, "strokes": strokes})
+    return True
 
 
 def replay_runs(strokes):

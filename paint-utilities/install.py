@@ -69,7 +69,7 @@ import colorcycle  # after the path above
 import paintlog  # after the path above
 import savedlocs  # after the path above
 
-VERSION = "1.1.1"  # Paint Utilities' (module.json reads it); bump in the same commit as the release tag
+VERSION = "1.2.0"  # Paint Utilities' (module.json reads it); bump in the same commit as the release tag
 TOOL = "paint-utilities"
 FOLDER = "movekit-paint-utilities"
 HOOK_ORDER = 100  # after the HUD modules (JHUD 40 .. Surf Sound 90); only syncs the kit
@@ -205,6 +205,9 @@ def update_paint(game, launch, quiet, load=True):
     data = paintlog.load(path)
     # the paint as the last write put it in savedlocs.txt: a cut-short replay leaves those entries behind
     written = {m: paintlog.samples(s) for m, s in data["maps"].items()}
+    for d in data.get("drops") or []:  # deleted in the hub since: still in savedlocs.txt until this rewrite
+        if isinstance(d, dict) and isinstance(d.get("strokes"), list):
+            written.setdefault(d.get("map"), paintlog.samples(d["strokes"]))
     if launch or "offset" not in data["log"]:
         rep = paintlog.read_log(game / "yaw.log", data)
         if rep and not quiet:
