@@ -69,7 +69,7 @@ import colorcycle  # after the path above
 import paintlog  # after the path above
 import savedlocs  # after the path above
 
-VERSION = "1.3.0"  # Paint Utilities' (module.json reads it); bump in the same commit as the release tag
+VERSION = "1.3.1"  # Paint Utilities' (module.json reads it); bump in the same commit as the release tag
 TOOL = "paint-utilities"
 FOLDER = "movekit-paint-utilities"
 HOOK_ORDER = 100  # after the HUD modules (JHUD 40 .. Surf Sound 90); only syncs the kit

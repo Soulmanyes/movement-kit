@@ -7,7 +7,7 @@ Paint tools for [Momentum Mod](https://momentum-mod.org/): saves the paint you p
 1. **Recording.** While you hold the paint key, a HUD script notes where you stand and where you look, every 15 ms, with the paint's colour and size. Install binds your paint keys to an alias that also tells the script about the key, as the game's HUD can't see it. `mk_savepaint` keeps the strokes of the map you are on.
 2. **Making savestates.** At the next game start through the kit, before the game opens, Paint Utilities writes each spot of the saved paint into `momentum/savedlocs.txt` as a savestate, in a list of its own named `zzpaint_<map>`. The game reads that file only when it starts, which is why saved paint comes back only after a restart.
 3. **Painting.** `mk_loadpaint` imports that list to the end of your savestates and goes to each of them in turn with paint held, so each one paints where you looked from that spot, in its stroke's colour and size.
-4. **Cleaning up.** It then deletes those savestates again from the end of the list and restarts the track. Your own savestates are never touched: if one changes during a load, it stops there and says so, and the leftovers go at the next game start. Your paint colour, size and paint sound settings are put back after a load (the paint sound is off during it).
+4. **Cleaning up.** It then deletes those savestates again from the end of the list. Your own savestates are never touched: if one changes during a load, it stops there and says so, and the leftovers go at the next game start. Your paint colour, size and paint sound settings are put back after a load (the paint sound is off during it).
 
 ## Switches
 

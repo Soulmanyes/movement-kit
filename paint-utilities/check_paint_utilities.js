@@ -8,7 +8,7 @@
 // getpos, MK_PAINT_UP); mk_savepaint / mk_clearpaint (the marker, hostname reset); mk_loadpaint on a map
 // with a plan (never by itself on load): import, each stroke painted with its colour and size at its entries in order, nothing
 // recorded meanwhile, the imported entries deleted and the player's own kept, settings put back, the
-// track restarted; once per map load, again after a reload; a missing block deletes nothing, nor does a block that
+// track not restarted; once per map load, again after a reload; a missing block deletes nothing, nor does a block that
 // doesn't match the plan; a map without a plan does nothing.
 'use strict';
 const fs = require('fs');
@@ -148,7 +148,7 @@ const said = (w) => w.cmds.filter((c) => c.startsWith('echo'));
 	w.run(30000);
 	expect(w.list, ['own1', 'own2'], 'imported entries deleted, own kept');
 	expect([w.settings.mom_paint_color, w.settings.mom_paint_size, w.settings.mom_paint_sound_enable], ['9 9 9 255', '1', '1'], 'settings put back');
-	expect(w.restarts, 1, 'track restarted once');
+	expect(w.restarts, 0, 'track not restarted');
 	expect(marks(w).includes('RESTORE_END'), true, 'restore end logged');
 	expect(w.settings.hostname, 'mkpaint0', 'hostname reset after restore');
 	expect(said(w).some((c) => c.includes('paint restored')), true, 'done message');
@@ -184,7 +184,7 @@ const said = (w) => w.cmds.filter((c) => c.startsWith('echo'));
 	w.run(40000);
 	expect(w.painted.length, 10, 'restored again on the command');
 	expect(w.list, ['own1', 'own2'], 'own kept after the second restore');
-	expect(w.restarts, 2, 'track restarted again');
+	expect(w.restarts, 0, 'track not restarted after the second restore');
 }
 
 // the first import adds nothing (as in game after a start): tried again quietly, then restored

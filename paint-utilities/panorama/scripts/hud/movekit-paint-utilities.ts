@@ -8,8 +8,8 @@
 //   answer lands in yaw.log right after the marker. paintlog.py reads it at the next game start.
 // - Restore: install.py writes the saved samples into savedlocs.txt as the block zzpaint_<map> while the
 //   game is closed, and the PLAN below. On mk_loadpaint, on a map with a plan: import the block, hold
-//   +paint while going to each imported savestate (goto is 1-based), delete them again from the top,
-//   mom_restart_track. Only on the command, not on map load: the mouse moving during the replay moves the
+//   +paint while going to each imported savestate (goto is 1-based), delete them again from the top.
+//   Only on the command, not on map load: the mouse moving during the replay moves the
 //   marks, so the player starts it with hands off (owner, 2026-11-27).
 // - Each point's spot after the goto is logged (MK_PAINT_R + getpos), a step later: paintlog.py finds the
 //   missed ones at the next game start and writes them again higher, lower or back along the aim (paint
@@ -258,8 +258,7 @@ function importAndPaint(map: string, strokes: [string, string, number, number?][
 
 // Deletes the imported savestates (base+1 .. top) from the top, each only once the event says it is the
 // current one (current is 0-based) and the list is as long as expected, so the player's own savestates are
-// never touched: one made during the restore stops it. painted: the replay ran, so the track restarts
-// (the replay teleported the player).
+// never touched: one made during the restore stops it. painted: the replay ran, so it says paint restored.
 function removeFrom(base: number, top: number, t0: number, map: string, painted: boolean) {
 	let k = top;
 	const done = (ok: boolean) => {
@@ -270,7 +269,6 @@ function removeFrom(base: number, top: number, t0: number, map: string, painted:
 			say(n ? `paint restored; ${n} points drawn inside walls (noclip) couldn't be placed and are off` : 'paint restored');
 		}
 		if (!ok) say(`stopped removing the imported paint savestates (${k - base} left, numbers ${base + 1}-${k}); they go at the next game start`);
-		if (painted) cmd('mom_restart_track');
 	};
 	const del = () => {
 		if (k <= base || count <= base) {
