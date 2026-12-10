@@ -11,10 +11,11 @@ Paint tools for [Momentum Mod](https://momentum-mod.org/): saves the paint you p
 
 ## Switches
 
-The Paint Utilities section of the hub has two switches. Both are off after install, so your paint key stays as it is until you turn saving on. **Apply** at the top of the page saves the changes. When the game was started through the kit with Source Yaw installed, they work in the open game at once (the Save paint switch after `panorama_reload`); otherwise from the next game start.
+The Paint Utilities section of the hub has two switches and a decal limit. Both switches are off after install, so your paint key stays as it is until you turn saving on. **Apply** at the top of the page saves the changes. When the game was started through the kit with Source Yaw installed, they work in the open game at once (the Save paint switch after `panorama_reload`); otherwise from the next game start.
 
 - **Save paint.** On: your paint key is bound to Paint Utilities' alias, which paints as before and also notes each stroke, and `mk_savepaint` saves them. Off: your paint key goes back to plain paint, and nothing is noted or saved. Paint already saved stays.
 - **Load paint while saving is off.** With saving on, `mk_loadpaint` always works. With saving off, it works only while this is on, for paint you saved before.
+- **Decal limit on load.** Before `mk_loadpaint` paints, it raises the game's decal limit (`r_decals`) so newer decals don't push the restored paint out: to 3 times the map's saved decals at first, another ratio, or a fixed number. It never lowers the limit, and the game keeps the new limit afterwards. Off leaves the limit alone. Like Save paint, a change works in an open game after `panorama_reload`.
 
 ## Paint colour cycle
 

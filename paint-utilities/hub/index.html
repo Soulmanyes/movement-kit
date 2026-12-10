@@ -52,6 +52,19 @@
 		</div>
 		<div class="muted mk-desc">With saving on, <code>mk_loadpaint</code> always works. With saving off, it works only
 			while this is on, for paint you saved before.</div>
+		<div class="mk-row">
+			<label class="mk-label" for="ps-decals-mode">Decal limit on load</label>
+			<select id="ps-decals-mode">
+				<option value="ratio">Times the map's saved decals</option>
+				<option value="number">A fixed number</option>
+				<option value="off">Off</option>
+			</select>
+			<label class="mk-field" id="ps-decals-ratio-row">× <input id="ps-decals-ratio" type="number" min="0.1" step="0.5"></label>
+			<label class="mk-field" id="ps-decals-number-row"><input id="ps-decals-number" type="number" min="1" step="256"> decals</label>
+		</div>
+		<div class="muted mk-desc">Before <code>mk_loadpaint</code> paints, it raises the game's decal limit
+			(<code>r_decals</code>) to this, so newer decals don't push the restored paint out. It never lowers the
+			limit, and the game keeps the new limit afterwards. Off: the limit is left alone.</div>
 	</section>
 
 	<section class="card">

@@ -16,8 +16,9 @@ next game start, the one that runs the launch hook.
   each map's saved paint into momentum/savedlocs.txt as a savestate block of its own, zzpaint_<map>.
   The game reads that file only at launch, which is why saved paint comes back after a restart.
 - `mk_loadpaint` on a map with saved paint: the script imports that block, paints at each entry,
-  deletes the imported entries again (the player's own savestates stay as they were) and restarts the
-  track. Hands off the mouse meanwhile: it moves the marks.
+  deletes the imported entries again (the player's own savestates stay as they were). Hands off the
+  mouse meanwhile: it moves the marks. Before it paints, it raises r_decals to the hub's decal limit
+  setting (decals_mode: 3x the map's saved decals at first, a fixed number, or off), never lowering it.
 - Paint drawn in noclip near or inside a wall or clip brush can come back off the first time: going to a
   savestate turns noclip off, and a savestate written inside a brush lifts the player less (owner,
   2026-11-27). The replay logs where each point put the player, and the next game start writes the
@@ -69,7 +70,7 @@ import colorcycle  # after the path above
 import paintlog  # after the path above
 import savedlocs  # after the path above
 
-VERSION = "1.3.1"  # Paint Utilities' (module.json reads it); bump in the same commit as the release tag
+VERSION = "1.4.0"  # Paint Utilities' (module.json reads it); bump in the same commit as the release tag
 TOOL = "paint-utilities"
 FOLDER = "movekit-paint-utilities"
 HOOK_ORDER = 100  # after the HUD modules (JHUD 40 .. Surf Sound 90); only syncs the kit
@@ -77,6 +78,9 @@ TS = "panorama/scripts/hud/movekit-paint-utilities.ts"
 PLAN_MARK = "/*MK_PLAN*/ {}"
 STUCK_MARK = "/*MK_STUCK*/ {}"
 SAVE_MARK = "/*MK_SAVE*/ true"
+DECALS_MARK = "/*MK_DECALS*/ { mode: 'ratio', ratio: 3, number: 4096 }"
+DECALS_MODES = ("ratio", "number", "off")
+DECALS_DEFAULTS = {"decals_mode": "ratio", "decals_ratio": 3.0, "decals_number": 4096}
 BACKUP = ".bak-paint-utilities"
 PAINT, OURS = "+paint", "+mkpaint"
 PATCHES = [  # for movekit/panorama.py
@@ -120,8 +124,8 @@ def settings_file():
 
 def read_settings():
     """{"save": bool, "load_off": bool} and the colour cycle's settings (colorcycle.clean), all off until
-    set. save: record paint and bind the paint keys for it; load_off: mk_loadpaint works while save is off
-    (with save on it always does)."""
+    set, and the decal limit (clean_decals). save: record paint and bind the paint keys for it; load_off:
+    mk_loadpaint works while save is off (with save on it always does)."""
     out = {"save": False, "load_off": False}
     try:
         saved = json.loads(settings_file().read_text())
@@ -130,6 +134,25 @@ def read_settings():
     if isinstance(saved, dict):
         out.update({k: saved[k] for k in out if isinstance(saved.get(k), bool)})
     out.update(colorcycle.clean(saved))
+    out.update(clean_decals(saved))
+    return out
+
+
+def clean_decals(saved, base=None):
+    """{"decals_mode", "decals_ratio", "decals_number"} from saved, each checked; a bad or missing one is
+    base's (by default DECALS_DEFAULTS). decals_mode: ratio (r_decals goes up to decals_ratio times the
+    map's saved decals before mk_loadpaint paints), number (up to decals_number) or off."""
+    out = {k: (base or DECALS_DEFAULTS)[k] for k in DECALS_DEFAULTS}
+    if not isinstance(saved, dict):
+        return out
+    if saved.get("decals_mode") in DECALS_MODES:
+        out["decals_mode"] = saved["decals_mode"]
+    r = saved.get("decals_ratio")
+    if isinstance(r, (int, float)) and not isinstance(r, bool) and 0 < r <= 1000:
+        out["decals_ratio"] = float(r)
+    n = saved.get("decals_number")
+    if isinstance(n, (int, float)) and not isinstance(n, bool) and n == int(n) and 1 <= n <= 1_000_000:
+        out["decals_number"] = int(n)
     return out
 
 
@@ -138,6 +161,7 @@ def write_settings(s):
     merged = read_settings()
     merged.update({k: bool(s[k]) for k in ("save", "load_off") if k in s})
     merged.update({k: v for k, v in colorcycle.clean({**merged, **s}).items()})
+    merged.update(clean_decals(s, merged))
     path = settings_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -259,10 +283,13 @@ def install(game, quiet=False, launch=False):
         if mark not in src:
             raise RuntimeError(f"{TS} has no {mark}")
     stuck = {m: n for m in plan if (n := paintlog.stuck(paintlog.load(data_file())["maps"].get(m, [])))}
-    if SAVE_MARK not in src:
-        raise RuntimeError(f"{TS} has no {SAVE_MARK}")
+    for mark in (SAVE_MARK, DECALS_MARK):
+        if mark not in src:
+            raise RuntimeError(f"{TS} has no {mark}")
     src = src.replace(PLAN_MARK, json.dumps(plan, separators=(",", ":")), 1)
     src = src.replace(SAVE_MARK, "true" if save else "false", 1)
+    decals = {"mode": opts["decals_mode"], "ratio": opts["decals_ratio"], "number": opts["decals_number"]}
+    src = src.replace(DECALS_MARK, json.dumps(decals, separators=(",", ":")), 1)
     (dest / TS).write_text(src.replace(STUCK_MARK, json.dumps(stuck, separators=(",", ":")), 1), encoding="utf-8")
     found = paint_keys(game)
     g = game_block(game, opts, store=True)

@@ -20,10 +20,14 @@
 //   mode the paint key sets hostname mkpaint1h instead of mkpaint1.
 // - SAVE: install.py's "Save paint" switch. Off: the paint key still sets the hostname (for the colour
 //   cycle and the paint HUD) but nothing is recorded.
+// - DECALS: the hub's decal limit setting. Before the replay paints, r_decals goes up to the map's saved
+//   decal count times a ratio, or to a fixed number; never down (owner, 2026-12-10), and not put back
+//   after, so later decals don't push the restored ones out. mode "off": r_decals is left alone.
 
 const PLAN: Record<string, [string, string, number, number?][]> = /*MK_PLAN*/ {};
 const STUCK: Record<string, number> = /*MK_STUCK*/ {};
 const SAVE: boolean = /*MK_SAVE*/ true;
+const DECALS: { mode: string; ratio: number; number: number } = /*MK_DECALS*/ { mode: 'ratio', ratio: 3, number: 4096 };
 const DOWN_STATES = ['mkpaint1', 'mkpaint1h']; // colorcycle.STATE_DOWN, STATE_HOLD
 const SAMPLE_MS = 15;
 const STEP_MS = 15;
@@ -32,6 +36,14 @@ const PREFIX = 'zzpaint_';
 // before the first point paints: right after the first goto (from far away) getpos read up to 14 high,
 // coming down over 6 steps (probe, 2026-11-27), which would count those points as blocked
 const SETTLE_MS = 250;
+
+// raises r_decals for a replay of total decals (DECALS)
+function raiseDecals(total: number) {
+	const want = DECALS.mode === 'ratio' ? Math.ceil(total * DECALS.ratio) : DECALS.mode === 'number' ? DECALS.number : 0;
+	const was = Number(setting('r_decals')) || 0;
+	if (want > was) cmd(`r_decals ${want}`);
+	log('DECALS', { mode: DECALS.mode, total, was, want, now: setting('r_decals') });
+}
 
 function log(what: string, data?: unknown) {
 	$.Msg(`MK_PAINT_${what}${data === undefined ? '' : ' ' + JSON.stringify(data)}`);
@@ -210,6 +222,7 @@ function importAndPaint(map: string, strokes: [string, string, number, number?][
 			cmd(`mom_paint_sound_enable ${sound}`);
 		};
 		cmd('mom_paint_sound_enable 0');
+		raiseDecals(total);
 		let s = 0; // stroke
 		let i = 0; // sample within it
 		let at = base; // last savestate gone to, 1-based

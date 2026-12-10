@@ -9,7 +9,8 @@
 // with a plan (never by itself on load): import, each stroke painted with its colour and size at its entries in order, nothing
 // recorded meanwhile, the imported entries deleted and the player's own kept, settings put back, the
 // track not restarted; once per map load, again after a reload; a missing block deletes nothing, nor does a block that
-// doesn't match the plan; a map without a plan does nothing.
+// doesn't match the plan; a map without a plan does nothing. The decal limit: r_decals raised before the
+// first +paint (ratio, number), never lowered, left alone when off.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -29,10 +30,11 @@ function expect(got, want, what) {
 	if (g !== w) fail(`${what}:\n got  ${g}\n want ${w}`);
 }
 
-function world(blocks, map, save = true) {
+function world(blocks, map, save = true, decals = null) {
 	const w = {
 		now: 0, timers: [], handlers: {}, msgs: [], cmds: [], painted: [], where: [],
-		settings: { hostname: 'Momentum', mom_paint_color: '9 9 9 255', mom_paint_size: '1', mom_paint_sound_enable: '1' },
+		settings: { hostname: 'Momentum', mom_paint_color: '9 9 9 255', mom_paint_size: '1', mom_paint_sound_enable: '1',
+			r_decals: '2048' },
 		list: ['own1', 'own2'], cur: 1, map, paint: false, restarts: 0,
 	};
 	const fire = () => w.timers.push({ at: w.now + 5, f: () => (w.handlers.OnSaveStateUpdate || []).forEach((h) => h(w.list.length, w.cur, false)) });
@@ -40,6 +42,7 @@ function world(blocks, map, save = true) {
 		w.cmds.push(c);
 		let m;
 		if ((m = c.match(/^hostname (\S+)$/))) w.settings.hostname = m[1];
+		else if ((m = c.match(/^r_decals (\d+)$/))) w.settings.r_decals = m[1];
 		else if ((m = c.match(/^(mom_paint_\w+) "?([^"]*)"?$/))) w.settings[m[1]] = m[2];
 		else if (c === '+paint') {
 			// the key paints every tick while held; the check counts a mark per position reached with it held
@@ -103,8 +106,13 @@ function world(blocks, map, save = true) {
 		fire();
 	};
 	w.fire = fire;
-	const src = fs.readFileSync(TS, 'utf8').replace('/*MK_PLAN*/ {}', JSON.stringify(PLAN))
+	let src = fs.readFileSync(TS, 'utf8').replace('/*MK_PLAN*/ {}', JSON.stringify(PLAN))
 		.replace('/*MK_SAVE*/ true', String(save));
+	if (decals) {
+		const mark = "/*MK_DECALS*/ { mode: 'ratio', ratio: 3, number: 4096 }";
+		if (!src.includes(mark)) fail('no MK_DECALS mark in the script');
+		src = src.replace(mark, JSON.stringify(decals));
+	}
 	vm.runInNewContext(stripTypeScriptTypes(src), ctx);
 	if (map) fire(); // the game's event on map load
 	return w;
@@ -283,6 +291,36 @@ for (const [name, blocks, list, want] of [
 	off.settings.hostname = 'mkpaint1';
 	off.run(60);
 	expect(off.msgs.filter((x) => x.startsWith('MK_PAINT_')).length, 0, 'saving off: nothing recorded');
+}
+
+// the decal limit: raised before the first +paint, never lowered, left alone when off (the plan has 5)
+{
+	const decalCmds = (w) => w.cmds.filter((c) => c.startsWith('r_decals') || c === '+paint').slice(0, 2);
+	let w = world({ zzpaint_surf_a: block }, 'surf_a');
+	w.settings.r_decals = '4';
+	go(w);
+	w.run(40000);
+	expect(decalCmds(w), ['r_decals 15', '+paint'], 'default 3x: r_decals 15 before painting');
+	w = world({ zzpaint_surf_a: block }, 'surf_a', true, { mode: 'ratio', ratio: 2.5, number: 9 });
+	w.settings.r_decals = '4';
+	go(w);
+	w.run(40000);
+	expect(decalCmds(w)[0], 'r_decals 13', 'ratio 2.5 of 5: rounded up');
+	w = world({ zzpaint_surf_a: block }, 'surf_a');
+	go(w);
+	w.run(40000);
+	expect([w.cmds.filter((c) => c.startsWith('r_decals')), w.settings.r_decals], [[], '2048'], '3x below the limit: not lowered');
+	w = world({ zzpaint_surf_a: block }, 'surf_a', true, { mode: 'number', ratio: 3, number: 5000 });
+	go(w);
+	w.run(40000);
+	expect(decalCmds(w), ['r_decals 5000', '+paint'], 'a fixed number');
+	expect(w.painted.length, 5, 'fixed number: painted');
+	w = world({ zzpaint_surf_a: block }, 'surf_a', true, { mode: 'off', ratio: 3, number: 5000 });
+	w.settings.r_decals = '4';
+	go(w);
+	w.run(40000);
+	expect([w.cmds.filter((c) => c.startsWith('r_decals')), w.painted.length], [[], 5], 'off: r_decals left alone');
+	expect(marks(w).includes('DECALS'), true, 'the decal limit logged');
 }
 
 // a map without a plan

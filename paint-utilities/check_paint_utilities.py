@@ -205,6 +205,19 @@ def check_install(tmp):
     expect(inst.install(game, quiet=True), [], "install skips nothing")
     expect(timer.read_text().count(INCLUDE), 1, "timer.xml includes Paint Utilities once")
     expect("const SAVE: boolean = true;" in own.read_text(), True, "saving on: the script records")
+    expect('= {"mode":"ratio","ratio":3.0,"number":4096};' in own.read_text(), True, "decal limit 3x at first")
+    inst.write_settings({"decals_mode": "number", "decals_number": 6000, "decals_ratio": -1})
+    got = inst.read_settings()
+    expect([got[k] for k in ("decals_mode", "decals_number", "decals_ratio", "save")], ["number", 6000, 3.0, True],
+           "decal limit saved, a bad ratio kept as it was, the switches kept")
+    inst.install(game, quiet=True)
+    expect('= {"mode":"number","ratio":3.0,"number":6000};' in own.read_text(), True, "decal limit in the script")
+    inst.write_settings({"decals_mode": "nope", "decals_number": 1.5, "decals_ratio": 2})
+    got = inst.read_settings()
+    expect([got[k] for k in ("decals_mode", "decals_number", "decals_ratio")], ["number", 6000, 2.0],
+           "a bad mode or number keeps the saved one")
+    inst.write_settings(inst.DECALS_DEFAULTS)
+    inst.install(game, quiet=True)
     expect("const PLAN: Record<string, [string, string, number, number?][]> = {};" in own.read_text(), True, "empty plan")
     text = autoexec.read_text()
     for line in ('bind "h" "+mkpaint"', 'bind "MOUSE5" "+mkpaint"', 'alias +mkpaint "+paint; hostname mkpaint1"',

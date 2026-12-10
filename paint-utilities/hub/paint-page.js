@@ -57,6 +57,19 @@
 		}
 	}
 
+	// the decal limit's number field that goes with its mode
+	function showDecals() {
+		const mode = $("ps-decals-mode").value;
+		$("ps-decals-ratio-row").hidden = mode !== "ratio";
+		$("ps-decals-number-row").hidden = mode !== "number";
+	}
+
+	// the decal limit as apply takes it; a field left empty or bad is kept as saved (install.clean_decals)
+	function decalsForm() {
+		return { decals_mode: $("ps-decals-mode").value, decals_ratio: Number($("ps-decals-ratio").value),
+			decals_number: Number($("ps-decals-number").value) };
+	}
+
 	// changes not applied yet stay on the page when it loads again (after the buttons below)
 	function show(data) {
 		$("ps-sub").textContent = "Version " + data.version;
@@ -66,6 +79,10 @@
 		if (!dirty) {
 			$("ps-save").checked = data.settings.save;
 			$("ps-load-off").checked = data.settings.load_off;
+			$("ps-decals-mode").value = data.settings.decals_mode;
+			$("ps-decals-ratio").value = data.settings.decals_ratio;
+			$("ps-decals-number").value = data.settings.decals_number;
+			showDecals();
 		}
 		loadOn = data.settings.save || data.settings.load_off;
 		showSaved(data.saved);
@@ -78,10 +95,10 @@
 		btn.disabled = true;
 		try {
 			const data = await call("apply", { save: $("ps-save").checked, load_off: $("ps-load-off").checked,
-				cycle: psCycle.form() }, "Not saved");
+				cycle: psCycle.form(), decals: decalsForm() }, "Not saved");
 			setDirty(false);
 			show(data);
-			toast(data.live ? "Saved. On in the game now (the Save paint switch after panorama_reload)"
+			toast(data.live ? "Saved. On in the game now (Save paint and the decal limit after panorama_reload)"
 				: "Saved. It takes effect at the next game start", false, 6);
 		} finally {
 			btn.disabled = false;
@@ -116,6 +133,12 @@
 
 	$("ps-save").onchange = changed;
 	$("ps-load-off").onchange = changed;
+	$("ps-decals-mode").onchange = () => {
+		showDecals();
+		changed();
+	};
+	$("ps-decals-ratio").oninput = changed;
+	$("ps-decals-number").oninput = changed;
 	mk.leaveGuard(() => dirty, "Paint Utilities");
 
 	$("ps-launch-refresh").onclick = async () => showLaunch(await call("launch_option", {}, "Couldn't read Steam"));

@@ -251,13 +251,19 @@ def _save_and_apply(change):
     return {**load(), "live": live}
 
 
-def apply(save, load_off, cycle):
-    """The page's Apply: save the two switches and the colour cycle's settings, install again and send
-    the aliases and binds into the open game (_save_and_apply). The HUD script's saving switch needs
-    panorama_reload or a game start."""
+def apply(save, load_off, cycle, decals=None):
+    """The page's Apply: save the two switches, the colour cycle's settings and the decal limit (decals:
+    {decals_mode, decals_ratio, decals_number}, install.clean_decals; a bad value keeps the saved one),
+    install again and send the aliases and binds into the open game (_save_and_apply). The HUD script's
+    saving switch and decal limit need panorama_reload or a game start."""
     if not isinstance(cycle, dict):
         raise TypeError("cycle must be an object")
-    return _save_and_apply({**_cycle().clean(cycle), "save": bool(save), "load_off": bool(load_off)})
+    change = {**_cycle().clean(cycle), "save": bool(save), "load_off": bool(load_off)}
+    if isinstance(decals, dict):
+        inst = _install()
+        good = inst.clean_decals(decals, inst.read_settings())
+        change.update({k: good[k] for k in inst.DECALS_DEFAULTS})
+    return _save_and_apply(change)
 
 
 SECTION = {
